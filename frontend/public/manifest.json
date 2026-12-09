@@ -1,0 +1,21 @@
+{
+  "name": "EcoScrap AI — Sustainable E-Waste Marketplace",
+  "short_name": "EcoScrap AI",
+  "description": "Turning Electronic Waste into Sustainable Opportunities with AI Computer Vision and Verified Recycling Facilities.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAF8",
+  "theme_color": "#15803D",
+  "icons": [
+    {
+      "src": "/vite.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/vite.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml"
+    }
+  ]
+}
