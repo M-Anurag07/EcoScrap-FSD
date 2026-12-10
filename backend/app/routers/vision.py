@@ -19,6 +19,15 @@ CategoryId = Literal[
     "batteries",
 ]
 
+DEFAULT_RATES: dict[CategoryId, float] = {
+    "circuit-boards": 340.0,
+    "cables": 340.0,
+    "laptops": 280.0,
+    "smartphones": 190.0,
+    "batteries": 150.0,
+    "appliances": 115.0,
+}
+
 
 class EwasteVisionResponse(BaseModel):
     is_ewaste: bool = Field(
@@ -36,16 +45,13 @@ class EwasteVisionResponse(BaseModel):
             "'Wi-Fi Router', 'Hard Disk Drive (HDD)', 'USB Pendrive', 'Tablet Device'."
         )
     )
-    confidence: float = Field(ge=0, le=100, description="Confidence percentage 0-100.")
-    estimated_weight_kg: float = Field(
-        gt=0, description="Indicative batch weight in kg."
-    )
+    confidence: float = Field(description="Confidence percentage 0-100.")
+    estimated_weight_kg: float = Field(description="Indicative batch weight in kg.")
     rate_per_kg: float = Field(
-        gt=0,
         description=(
             "Benchmark INR/kg: circuit-boards=340, cables=340, laptops=280, "
             "smartphones=190, batteries=150, appliances=115."
-        ),
+        )
     )
     rejection_reason: str | None = Field(
         default=None, description="Explanation if is_ewaste is False."
@@ -70,7 +76,7 @@ Inspect the uploaded photograph carefully and classify it into structured JSON:
      -> category_id: 'batteries', rate_per_kg: 150
    - Printers, electric motors, fans, irons, microwaves, small home appliances
      -> category_id: 'appliances', rate_per_kg: 115
-3. Estimate approximate batch weight in kg realistically based on visible quantity and scale.
+3. Estimate approximate batch weight in kg realistically (> 0) based on visible quantity and scale.
 """
 
 
@@ -119,7 +125,18 @@ async def classify_ewaste_image(
             raise HTTPException(
                 status_code=502, detail="Empty response from vision model."
             )
-        return EwasteVisionResponse.model_validate_json(response.text)
+
+        parsed = EwasteVisionResponse.model_validate_json(response.text)
+        parsed.confidence = max(0.0, min(100.0, float(parsed.confidence)))
+        parsed.estimated_weight_kg = (
+            float(parsed.estimated_weight_kg) if parsed.estimated_weight_kg > 0 else 0.5
+        )
+        parsed.rate_per_kg = (
+            float(parsed.rate_per_kg)
+            if parsed.rate_per_kg > 0
+            else DEFAULT_RATES[parsed.category_id]
+        )
+        return parsed
     except HTTPException:
         raise
     except Exception as exc:
