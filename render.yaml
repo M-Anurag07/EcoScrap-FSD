@@ -1,0 +1,31 @@
+databases:
+  - name: ecoscrap-postgres
+    plan: free
+    databaseName: ecoscrap
+    user: ecoscrap_user
+
+services:
+  - type: web
+    name: ecoscrap-fsd-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.6"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ecoscrap-postgres
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "10080"
+      - key: CORS_ORIGINS
+        value: "https://ecoscrap-fullstackdev-git-main-m-anurag07.vercel.app,http://localhost:5173"
+      - key: CORS_ORIGIN_REGEX
+        value: "^https://ecoscrap-.*\\.vercel\\.app$"
+      - key: GEMINI_API_KEY
+        sync: false

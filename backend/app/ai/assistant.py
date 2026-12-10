@@ -1,5 +1,5 @@
-import concurrent.futures
 import re
+import threading
 from typing import Any
 
 from sqlalchemy import func
@@ -384,13 +384,22 @@ class MultilingualAssistant:
                 f"Live DB Context: {context_summary}\nUser Question: {message}"
             )
 
-            def _generate() -> str:
-                return model.generate_content(prompt).text.strip()
+            result_box: list[str | None] = [None]
 
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executor:
-                future = executor.submit(_generate)
-                return future.result(timeout=5.0)
-        except (ImportError, TimeoutError, RuntimeError, ValueError, OSError):
+            def _generate() -> None:
+                try:
+                    result_box[0] = model.generate_content(
+                        prompt,
+                        request_options={"timeout": 4.0},
+                    ).text.strip()
+                except Exception:
+                    result_box[0] = None
+
+            worker = threading.Thread(target=_generate, daemon=True)
+            worker.start()
+            worker.join(timeout=4.5)
+            return result_box[0]
+        except Exception:
             return None
 
     @staticmethod
