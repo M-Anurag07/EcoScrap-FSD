@@ -1,10 +1,11 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { Sparkles, ArrowRight, ArrowLeft, X, CheckCircle2 } from 'lucide-react';
+import React, { useEffect, useState, useCallback } from 'react';
+import { ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react';
 
 interface TourStep {
   id: string;
   title: string;
   description: string;
+  targetEl: HTMLElement | null;
   targetRect: DOMRect | null;
   placement: 'right' | 'top-left' | 'center';
 }
@@ -159,83 +160,119 @@ function getDescriptionForItem(
   };
 }
 
-const RobotCharacter: React.FC = () => (
+const PointingRobotCharacter: React.FC<{ pointLeft?: boolean }> = ({ pointLeft = true }) => (
   <svg
-    viewBox="0 0 96 112"
-    className="w-20 h-24 shrink-0 drop-shadow-[0_10px_18px_rgba(16,185,129,0.45)]"
+    viewBox="0 0 110 120"
+    className="w-24 h-28 shrink-0 drop-shadow-[0_12px_22px_rgba(34,211,238,0.45)]"
     aria-hidden="true"
   >
     <style>{`
-      @keyframes botHover {
+      @keyframes ecoBotFloat {
         0%, 100% { transform: translateY(0px); }
-        50% { transform: translateY(-6px); }
+        50% { transform: translateY(-5px); }
       }
-      @keyframes botWave {
-        0%, 100% { transform: rotate(0deg); }
-        30% { transform: rotate(-22deg); }
-        60% { transform: rotate(12deg); }
+      @keyframes ecoBotPoint {
+        0%, 100% { transform: translateX(0px); }
+        50% { transform: translateX(-4px); }
       }
-      @keyframes botBlink {
+      @keyframes ecoBotBlink {
         0%, 92%, 100% { transform: scaleY(1); }
         96% { transform: scaleY(0.12); }
       }
-      .bot-hover {
-        animation: botHover 2.2s ease-in-out infinite;
+      .eco-bot-float {
+        animation: ecoBotFloat 2.4s ease-in-out infinite;
         transform-origin: center;
       }
-      .bot-wave {
-        animation: botWave 1.6s ease-in-out infinite;
-        transform-box: fill-box;
-        transform-origin: top center;
+      .eco-bot-point {
+        animation: ecoBotPoint 1.4s ease-in-out infinite;
       }
-      .bot-eyes {
-        animation: botBlink 3.8s infinite;
+      .eco-bot-eyes {
+        animation: ecoBotBlink 3.8s infinite;
         transform-box: fill-box;
         transform-origin: center;
       }
     `}</style>
-    <g className="bot-hover">
-      <line x1="48" y1="8" x2="48" y2="22" stroke="#34D399" strokeWidth="3.5" strokeLinecap="round" />
-      <circle cx="48" cy="7" r="5" fill="#38BDF8" />
+    <g className="eco-bot-float">
+      {/* Antenna */}
+      <line x1="62" y1="8" x2="62" y2="21" stroke="#22D3EE" strokeWidth="3.5" strokeLinecap="round" />
+      <circle cx="62" cy="7" r="5" fill="#34D399" />
 
+      {/* Head */}
       <rect
-        x="22"
-        y="22"
+        x="36"
+        y="21"
         width="52"
-        height="38"
-        rx="14"
+        height="36"
+        rx="12"
         fill="#0F2936"
-        stroke="#34D399"
+        stroke="#22D3EE"
         strokeWidth="3"
       />
-      <rect x="28" y="30" width="40" height="20" rx="9" fill="#061218" />
-      <g className="bot-eyes">
-        <circle cx="39" cy="40" r="4.5" fill="#34D399" />
-        <circle cx="57" cy="40" r="4.5" fill="#34D399" />
+      {/* Ear pods */}
+      <rect x="30" y="32" width="6" height="14" rx="3" fill="#22D3EE" />
+      <rect x="88" y="32" width="6" height="14" rx="3" fill="#22D3EE" />
+
+      {/* Visor & Glowing Eyes */}
+      <rect x="42" y="28" width="40" height="20" rx="8" fill="#061218" />
+      <g className="eco-bot-eyes">
+        <circle cx="53" cy="38" r="4.5" fill="#22D3EE" />
+        <circle cx="71" cy="38" r="4.5" fill="#22D3EE" />
       </g>
 
-      <g className="bot-wave">
-        <rect x="8" y="66" width="11" height="24" rx="5.5" fill="#1E3A4C" stroke="#34D399" strokeWidth="2" />
-        <circle cx="13.5" cy="93" r="5.5" fill="#38BDF8" />
-      </g>
+      {/* Left Arm Pointing Directly at Highlighted Section */}
+      {pointLeft ? (
+        <g className="eco-bot-point">
+          <rect
+            x="8"
+            y="62"
+            width="30"
+            height="10"
+            rx="5"
+            fill="#163849"
+            stroke="#22D3EE"
+            strokeWidth="2.2"
+          />
+          <circle cx="8" cy="67" r="5.5" fill="#34D399" />
+        </g>
+      ) : (
+        <g>
+          <rect x="24" y="64" width="10" height="22" rx="5" fill="#163849" stroke="#22D3EE" strokeWidth="2" />
+          <circle cx="29" cy="89" r="5" fill="#34D399" />
+        </g>
+      )}
 
-      <rect x="77" y="68" width="11" height="22" rx="5.5" fill="#1E3A4C" stroke="#34D399" strokeWidth="2" />
-      <circle cx="82.5" cy="93" r="5" fill="#34D399" />
+      {/* Right Arm */}
+      <rect x="88" y="64" width="10" height="22" rx="5" fill="#163849" stroke="#22D3EE" strokeWidth="2" />
+      <circle cx="93" cy="89" r="5" fill="#22D3EE" />
 
+      {/* Torso */}
       <rect
-        x="24"
-        y="63"
+        x="38"
+        y="61"
         width="48"
         height="34"
-        rx="12"
-        fill="#132E3D"
-        stroke="#38BDF8"
+        rx="11"
+        fill="#112B39"
+        stroke="#22D3EE"
         strokeWidth="2.5"
       />
-      <circle cx="48" cy="80" r="8" fill="#10B981" fillOpacity="0.22" stroke="#34D399" strokeWidth="2" />
-      <circle cx="48" cy="80" r="3.5" fill="#34D399" />
+      <circle cx="62" cy="78" r="9" fill="#10B981" fillOpacity="0.2" stroke="#34D399" strokeWidth="2" />
+      <text
+        x="62"
+        y="82"
+        textAnchor="middle"
+        fill="#34D399"
+        fontSize="11"
+        fontWeight="bold"
+        fontFamily="monospace"
+      >
+        ♻
+      </text>
 
-      <ellipse cx="48" cy="103" rx="16" ry="4" fill="#34D399" fillOpacity="0.45" />
+      {/* Legs */}
+      <rect x="48" y="95" width="9" height="13" rx="4" fill="#163849" stroke="#22D3EE" strokeWidth="2" />
+      <rect x="67" y="95" width="9" height="13" rx="4" fill="#163849" stroke="#22D3EE" strokeWidth="2" />
+      <ellipse cx="62" cy="113" rx="20" ry="4" fill="#22D3EE" fillOpacity="0.4" />
     </g>
   </svg>
 );
@@ -249,8 +286,8 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   const [internalOpen, setInternalOpen] = useState<boolean>(false);
   const [steps, setSteps] = useState<TourStep[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
+  const [liveRect, setLiveRect] = useState<DOMRect | null>(null);
   const [botPos, setBotPos] = useState<{ x: number; y: number }>({ x: 300, y: 150 });
-  const rafRef = useRef<number | null>(null);
   const lastTriggeredSessionRef = useRef<string | null>(null);
   const dismissedSessionRef = useRef<string | null>(null);
 
@@ -284,6 +321,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
         id: `sidebar-${idx}-${dedupeKey}`,
         title: info.title,
         description: info.description,
+        targetEl: el,
         targetRect: rect,
         placement: 'right',
       });
@@ -304,6 +342,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
           title: 'EcoScrap AI Smart Assistant',
           description:
             'Click this jumping EcoScrap AI button anytime to ask questions about e-waste rules, material pricing, battery safety, or recycling workflows in your chosen language!',
+          targetEl: aiBtn,
           targetRect: aiRect,
           placement: 'top-left',
         });
@@ -316,6 +355,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
         title: 'Welcome to EcoScrap AI',
         description:
           'Use the left sidebar to create AI scrap lots, browse verified recyclers, check live ₹/kg prices, or ask EcoScrap AI in the bottom-right corner.',
+        targetEl: null,
         targetRect: null,
         placement: 'center',
       });
@@ -411,33 +451,50 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   }, [isVisible, buildTourSteps]);
 
   useEffect(() => {
-    if (!isVisible || steps.length === 0) return;
-    const step = steps[currentStep] || steps[0];
-    const containerWidth = 420;
-    const containerHeight = 230;
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-
-    let targetX = Math.max(24, (vw - containerWidth) / 2);
-    let targetY = Math.max(84, (vh - containerHeight) / 2);
-
-    if (step.targetRect) {
-      const r = step.targetRect;
-      if (step.placement === 'top-left') {
-        targetX = Math.max(24, r.left - containerWidth - 28);
-        targetY = Math.max(80, r.top - containerHeight - 20);
-      } else {
-        targetX = Math.min(vw - containerWidth - 24, r.right + 22);
-        targetY = Math.min(vh - containerHeight - 24, Math.max(76, r.top - 24));
-      }
+    if (!isVisible || steps.length === 0) {
+      setLiveRect(null);
+      return;
     }
 
-    rafRef.current = window.requestAnimationFrame(() => {
+    const syncPosition = () => {
+      const step = steps[currentStep] || steps[0];
+      const freshRect =
+        step.targetEl && document.body.contains(step.targetEl)
+          ? step.targetEl.getBoundingClientRect()
+          : step.targetRect;
+
+      setLiveRect(freshRect || null);
+
+      const containerWidth = 445;
+      const containerHeight = 225;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+
+      let targetX = Math.max(24, (vw - containerWidth) / 2);
+      let targetY = Math.max(84, (vh - containerHeight) / 2);
+
+      if (freshRect) {
+        if (step.placement === 'top-left') {
+          targetX = Math.max(24, freshRect.left - containerWidth - 24);
+          targetY = Math.max(80, freshRect.top - containerHeight - 16);
+        } else {
+          targetX = Math.min(vw - containerWidth - 24, freshRect.right + 18);
+          targetY = Math.min(vh - containerHeight - 24, Math.max(76, freshRect.top - 36));
+        }
+      }
+
       setBotPos({ x: targetX, y: targetY });
-    });
+    };
+
+    syncPosition();
+    const syncTimer = window.setTimeout(syncPosition, 120);
+    window.addEventListener('scroll', syncPosition, true);
+    window.addEventListener('resize', syncPosition);
 
     return () => {
-      if (rafRef.current) window.cancelAnimationFrame(rafRef.current);
+      window.clearTimeout(syncTimer);
+      window.removeEventListener('scroll', syncPosition, true);
+      window.removeEventListener('resize', syncPosition);
     };
   }, [isVisible, steps, currentStep]);
 
@@ -458,6 +515,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
             id: 'init',
             title: 'EcoScrap AI Guided Tour',
             description: 'Exploring your sidebar tools and AI assistant.',
+            targetEl: null,
             targetRect: null,
             placement: 'center',
           },
@@ -465,89 +523,88 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
 
   const active = safeSteps[Math.min(currentStep, safeSteps.length - 1)];
   const isLast = currentStep >= safeSteps.length - 1;
-  const rect = active.targetRect;
+  const pad = 4;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 top-16 z-[9995] pointer-events-none">
-      <div
-        className="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px] pointer-events-auto"
-        onClick={finishTour}
-      />
+    <div className="fixed inset-x-0 bottom-0 top-16 z-[9995] overflow-hidden pointer-events-none">
+      {/* Clickable transparent dismiss layer behind spotlight */}
+      <div className="absolute inset-0 pointer-events-auto" onClick={finishTour} />
 
-      {rect && (
+      {/* Crystal-clear spotlight cutout using box-shadow (zero blur over highlighted section) */}
+      {liveRect ? (
         <div
           style={{
             position: 'fixed',
-            left: rect.left - 6,
-            top: rect.top - 6,
-            width: rect.width + 12,
-            height: rect.height + 12,
-            transition: 'all 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
+            left: Math.max(0, liveRect.left - pad),
+            top: Math.max(64, liveRect.top - pad),
+            width: liveRect.width + pad * 2,
+            height: liveRect.height + pad * 2,
+            boxShadow:
+              '0 0 0 9999px rgba(2, 6, 23, 0.72), 0 0 26px rgba(34, 211, 238, 0.85), inset 0 0 12px rgba(34, 211, 238, 0.25)',
+            transition: 'all 0.35s cubic-bezier(0.22, 1, 0.36, 1)',
           }}
-          className="rounded-2xl border-2 border-emerald-400 shadow-[0_0_28px_rgba(16,185,129,0.8)] bg-emerald-400/10 pointer-events-none z-[9996]"
+          className="rounded-2xl border-2 border-cyan-400 pointer-events-none z-[9996]"
+        />
+      ) : (
+        <div
+          className="absolute inset-0 bg-slate-950/72 pointer-events-auto"
+          onClick={finishTour}
         />
       )}
 
+      {/* Pointing Mascot + SpendWise-Style Floating Guide Card */}
       <div
         style={{
           position: 'fixed',
           left: botPos.x,
           top: botPos.y,
-          transition: 'left 0.5s cubic-bezier(0.22, 1, 0.36, 1), top 0.5s cubic-bezier(0.22, 1, 0.36, 1)',
+          transition: 'left 0.45s cubic-bezier(0.22, 1, 0.36, 1), top 0.45s cubic-bezier(0.22, 1, 0.36, 1)',
         }}
-        className="flex items-start gap-2 pointer-events-auto z-[9997]"
+        className="flex items-center gap-2.5 pointer-events-auto z-[9997]"
       >
-        <RobotCharacter />
+        <PointingRobotCharacter pointLeft={active.placement === 'right'} />
 
-        <div className="w-[300px] sm:w-[325px] rounded-3xl bg-[#0B1922] border border-emerald-400/50 shadow-[0_20px_50px_rgba(0,0,0,0.7)] p-5 text-slate-100">
-          <div className="flex items-center justify-between gap-2 mb-2.5">
-            <div>
-              <div className="flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="text-[10px] font-mono uppercase tracking-wider text-emerald-400 font-bold">
-                  Step {Math.min(currentStep + 1, safeSteps.length)} of {safeSteps.length}
-                </span>
-              </div>
-              <h3 className="text-sm font-extrabold text-white">{active.title}</h3>
-            </div>
+        <div className="w-[315px] sm:w-[345px] rounded-2xl bg-[#07131D]/95 border-2 border-cyan-400/80 shadow-[0_0_32px_rgba(34,211,238,0.28),0_20px_50px_rgba(0,0,0,0.85)] p-5 text-slate-100">
+          {/* Header Row: ECOSCRAP GUIDE • X / Y + Skip Tour */}
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-400 font-bold">
+              ECOSCRAP GUIDE &bull; {Math.min(currentStep + 1, safeSteps.length)} / {safeSteps.length}
+            </span>
 
             <button
+              type="button"
               onClick={finishTour}
-              aria-label="Close tutorial"
-              className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <p className="text-xs leading-relaxed text-slate-300 mb-4">{active.description}</p>
-
-          <div className="flex items-center gap-1.5 mb-4 flex-wrap">
-            {safeSteps.map((s, i) => (
-              <button
-                key={s.id}
-                onClick={() => setCurrentStep(i)}
-                className={`h-1.5 rounded-full transition-all ${
-                  i === currentStep ? 'w-6 bg-emerald-400' : 'w-1.5 bg-slate-700 hover:bg-slate-500'
-                }`}
-                aria-label={`Go to step ${i + 1}`}
-              />
-            ))}
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <button
-              onClick={finishTour}
-              className="text-[11px] font-semibold text-slate-400 hover:text-slate-200 px-2 py-1"
+              className="text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer"
             >
               Skip Tour
             </button>
+          </div>
+
+          <h3 className="text-base font-extrabold text-white mb-1.5">{active.title}</h3>
+          <p className="text-xs leading-relaxed text-slate-300 mb-4">{active.description}</p>
+
+          {/* Bottom Row: Step Pills on Left + Back / Next Buttons on Right */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {safeSteps.map((s, i) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setCurrentStep(i)}
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    i === currentStep ? 'w-5 bg-cyan-400' : 'w-1.5 bg-slate-600 hover:bg-slate-400'
+                  }`}
+                  aria-label={`Go to step ${i + 1}`}
+                />
+              ))}
+            </div>
 
             <div className="flex items-center gap-2">
               {currentStep > 0 && (
                 <button
+                  type="button"
                   onClick={() => setCurrentStep((prev) => Math.max(0, prev - 1))}
-                  className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1 transition-colors"
+                  className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600/70 text-xs font-bold text-slate-200 flex items-center gap-1 transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back</span>
@@ -555,6 +612,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
               )}
 
               <button
+                type="button"
                 onClick={() => {
                   if (isLast) {
                     finishTour();
@@ -562,12 +620,12 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
                     setCurrentStep((prev) => Math.min(safeSteps.length - 1, prev + 1));
                   }
                 }}
-                className="px-4 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 shadow-md transition-all"
+                className="px-4 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-emerald-400 hover:from-cyan-300 hover:to-emerald-300 text-slate-950 font-extrabold text-xs flex items-center gap-1.5 shadow-[0_0_16px_rgba(16,185,129,0.45)] transition-all cursor-pointer"
               >
                 {isLast ? (
                   <>
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Finish Tour</span>
+                    <span>Finish</span>
                   </>
                 ) : (
                   <>
