@@ -20,30 +20,74 @@ import {
   XCircle,
 } from 'lucide-react';
 
-function getRecordPrice(record?: PriceRecord): number {
-  if (!record) return 0;
-  const r = record as unknown as Record<string, unknown>;
-  const val =
-    r.benchmark_price ??
-    r.base_reference_price ??
-    r.reference_price ??
-    r.price_per_kg ??
-    r.current_price ??
-    r.rate ??
-    0;
-  return Number(val) || 0;
+const FALLBACK_CATEGORY_RATES: Array<{ keywords: string[]; rate: number }> = [
+  { keywords: ['pcb', 'printed circuit', 'circuit board', 'motherboard'], rate: 320 },
+  { keywords: ['copper', 'cable', 'wire', 'harness'], rate: 340 },
+  { keywords: ['lithium', 'battery', 'batteries'], rate: 150 },
+  { keywords: ['laptop', 'notebook', 'computer', 'server', 'monitor', 'screen'], rate: 280 },
+  { keywords: ['smartphone', 'mobile', 'phone', 'tablet', 'router', 'modem', 'wireless', 'network'], rate: 160 },
+  { keywords: ['motor', 'transformer', 'appliance', 'appliances', 'fan', 'iron', 'toaster'], rate: 110 },
+];
+
+function getFallbackRate(categoryName?: string): number {
+  if (!categoryName) return 140;
+  const lower = categoryName.toLowerCase();
+  for (const entry of FALLBACK_CATEGORY_RATES) {
+    if (entry.keywords.some((kw) => lower.includes(kw))) {
+      return entry.rate;
+    }
+  }
+  return 140;
 }
+
+function getRecordPrice(record?: PriceRecord): number {
+  if (!record) return 140;
+  const r = record as unknown as Record<string, unknown>;
+  const candidates = [
+    r.benchmark_price,
+    r.base_reference_price,
+    r.reference_price,
+    r.price_per_kg,
+    r.rate_per_kg,
+    r.ratePerKg,
+    r.price_kg,
+    r.base_rate_per_kg,
+    r.current_price,
+    r.rate,
+    r.price,
+  ];
+
+  for (const val of candidates) {
+    if (val !== undefined && val !== null && val !== '') {
+      const num = Number(val);
+      if (!Number.isNaN(num) && num > 0) {
+        return num;
+      }
+    }
+  }
+
+  return getFallbackRate(record.category_name);
+}
+
+const DEFAULT_FALLBACK_PRICES: PriceRecord[] = [
+  { category_id: 1, category_name: 'Smartphones & Networking Gear', benchmark_price: 160 } as unknown as PriceRecord,
+  { category_id: 2, category_name: 'Laptops, Monitors & IT Hardware', benchmark_price: 280 } as unknown as PriceRecord,
+  { category_id: 3, category_name: 'Copper Cables & Wiring', benchmark_price: 340 } as unknown as PriceRecord,
+  { category_id: 4, category_name: 'Printed Circuit Boards (PCBs)', benchmark_price: 320 } as unknown as PriceRecord,
+  { category_id: 5, category_name: 'Electrical Appliances & Motors', benchmark_price: 110 } as unknown as PriceRecord,
+  { category_id: 6, category_name: 'Lithium & E-Waste Batteries', benchmark_price: 150 } as unknown as PriceRecord,
+];
 
 const CATEGORY_MAP: Record<string, { matchTerms: string[]; safety: string[] }> = {
   smartphones: {
-    matchTerms: ['other electronic', 'printed circuit', 'computer'],
+    matchTerms: ['smartphone', 'mobile', 'phone', 'router', 'modem', 'wireless', 'other electronic', 'printed circuit', 'computer'],
     safety: [
-      'Perform a full factory reset and remove SIM/SD cards before handover.',
-      'Do not puncture or bend swollen smartphone batteries; keep away from heat.',
+      'Perform a full factory reset and remove SIM/SD cards or router credentials before handover.',
+      'Do not puncture or bend batteries; keep away from heat and moisture.',
     ],
   },
   laptops: {
-    matchTerms: ['computer', 'laptop', 'lcd', 'crt', 'printed circuit'],
+    matchTerms: ['laptop', 'computer', 'monitor', 'screen', 'lcd', 'crt', 'printed circuit'],
     safety: [
       'Wipe or remove internal storage drives before recycling.',
       'Handle LCD/CRT displays carefully to prevent glass breakage.',
@@ -57,21 +101,21 @@ const CATEGORY_MAP: Record<string, { matchTerms: string[]; safety: string[] }> =
     ],
   },
   'circuit-boards': {
-    matchTerms: ['printed circuit', 'pcb', 'computer'],
+    matchTerms: ['printed circuit', 'pcb', 'circuit', 'computer'],
     safety: [
       'Wear nitrile gloves and dust masks; avoid dry grinding or open acid leaching.',
       'Keep boards dry to prevent solder oxidation.',
     ],
   },
   appliances: {
-    matchTerms: ['motor', 'other electronic', 'mixed electronic', 'magnet'],
+    matchTerms: ['appliance', 'motor', 'other electronic', 'mixed electronic', 'magnet'],
     safety: [
       'Discharge capacitors and drain any fluids before dismantling.',
       'Wear heavy protective gloves when lifting motor assemblies.',
     ],
   },
   batteries: {
-    matchTerms: ['battery', 'lithium'],
+    matchTerms: ['battery', 'batteries', 'lithium'],
     safety: [
       'CRITICAL: Tape exposed terminals with insulating tape; never crush or puncture.',
       'Store in dry, fire-retardant sand containers away from sunlight.',
@@ -81,7 +125,7 @@ const CATEGORY_MAP: Record<string, { matchTerms: string[]; safety: string[] }> =
 
 export const CreateLotPage: React.FC = () => {
   const navigate = useNavigate();
-  const [prices, setPrices] = useState<PriceRecord[]>([]);
+  const [prices, setPrices] = useState<PriceRecord[]>(DEFAULT_FALLBACK_PRICES);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number>(1);
   const [weightKg, setWeightKg] = useState<string>('10');
   const [condition, setCondition] = useState<string>('Fair (Average Scrap Condition)');
@@ -100,13 +144,20 @@ export const CreateLotPage: React.FC = () => {
       .then(() => setModelReady(true))
       .catch(() => setModelReady(false));
 
-    api.getPrices().then((data) => {
-      setPrices(data);
-      if (data.length > 0) setSelectedCategoryId(data[0].category_id);
-    });
+    api
+      .getPrices()
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setPrices(data);
+          setSelectedCategoryId(data[0].category_id);
+        }
+      })
+      .catch(() => {
+        // Keep DEFAULT_FALLBACK_PRICES when API is sleeping or unreachable
+      });
   }, []);
 
-  const selectedCategory = prices.find((p) => p.category_id === selectedCategoryId);
+  const selectedCategory = prices.find((p) => p.category_id === selectedCategoryId) || prices[0];
   const baseRate = getRecordPrice(selectedCategory);
   const numWeight = parseFloat(weightKg) || 0;
   const estimatedValue = Math.round(baseRate * numWeight * 100) / 100;
@@ -169,7 +220,7 @@ export const CreateLotPage: React.FC = () => {
     setSubmitting(true);
 
     const payload = {
-      category_id: selectedCategoryId,
+      category_id: selectedCategory?.category_id ?? selectedCategoryId,
       weight_kg: numWeight,
       condition,
       description:
@@ -384,7 +435,7 @@ export const CreateLotPage: React.FC = () => {
                 </span>
               </div>
               <select
-                value={selectedCategoryId}
+                value={selectedCategory?.category_id ?? selectedCategoryId}
                 onChange={(e) => setSelectedCategoryId(Number(e.target.value))}
                 className="w-full rounded-xl px-3.5 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-400"
               >
@@ -498,7 +549,7 @@ export const CreateLotPage: React.FC = () => {
                 disabled={isInvalidNonEwaste}
                 onClick={() => {
                   api.saveOfflineDraft({
-                    category_id: selectedCategoryId,
+                    category_id: selectedCategory?.category_id ?? selectedCategoryId,
                     weight_kg: numWeight,
                     condition,
                     description,
