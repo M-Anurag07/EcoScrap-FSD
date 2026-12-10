@@ -1,18 +1,29 @@
 import * as tf from '@tensorflow/tfjs';
 import * as mobilenet from '@tensorflow-models/mobilenet';
 
+export type EwasteCategoryId =
+  | 'smartphones'
+  | 'laptops'
+  | 'cables'
+  | 'circuit-boards'
+  | 'appliances'
+  | 'batteries';
+
 export interface ElectronicClassMatch {
-  categoryId: 'smartphones' | 'laptops' | 'cables' | 'circuit-boards' | 'appliances' | 'batteries';
+  categoryId: EwasteCategoryId;
   deviceLabel: string;
   estimatedWeightKg: number;
+  ratePerKg: number;
 }
 
 export interface ClassificationOutcome {
   ok: boolean;
-  categoryId?: ElectronicClassMatch['categoryId'];
+  categoryId?: EwasteCategoryId;
   detectedObjectName?: string;
   confidence?: number;
   estimatedWeightKg?: number;
+  ratePerKg?: number;
+  estimatedPriceInr?: number;
   topPredictions: Array<{ label: string; confidence: number }>;
   errorTitle?: string;
   errorMessage?: string;
@@ -24,36 +35,23 @@ interface ClassRule {
 }
 
 const ELECTRONIC_CLASS_RULES: ClassRule[] = [
-  // Smartphones, Tablets & Networking / Routers
+  // Tablets & iPads (checked before generic monitors/screens)
   {
-    keywords: ['cellular telephone', 'cellular phone', 'cellphone', 'mobile phone', 'smartphone'],
+    keywords: ['ipad', 'tablet', 'hand-held computer', 'hand-held microcomputer'],
     match: {
       categoryId: 'smartphones',
-      deviceLabel: 'Smartphone / Mobile Phone',
-      estimatedWeightKg: 0.25,
-    },
-  },
-  {
-    keywords: ['hand-held computer', 'hand-held microcomputer', 'tablet'],
-    match: {
-      categoryId: 'smartphones',
-      deviceLabel: 'Handheld Device / Tablet',
+      deviceLabel: 'Tablet / iPad Device',
       estimatedWeightKg: 0.45,
+      ratePerKg: 190,
     },
   },
-  {
-    keywords: ['ipod', 'mp3', 'walkman'],
-    match: {
-      categoryId: 'smartphones',
-      deviceLabel: 'Portable Media Device',
-      estimatedWeightKg: 0.2,
-    },
-  },
+
+  // Wi-Fi Routers, Modems & Networking Gear (checked before generic radio)
   {
     keywords: [
-      'modem',
       'router',
       'wireless router',
+      'modem',
       'wi-fi',
       'wifi',
       'access point',
@@ -63,377 +61,287 @@ const ELECTRONIC_CLASS_RULES: ClassRule[] = [
     ],
     match: {
       categoryId: 'smartphones',
-      deviceLabel: 'Wi-Fi Router / Wireless Modem',
+      deviceLabel: 'Wi-Fi Router / Network Modem',
       estimatedWeightKg: 0.6,
+      ratePerKg: 160,
     },
   },
 
-  // Laptops & Computers
+  // Smartphones & Portable Devices
+  {
+    keywords: ['cellular telephone', 'cellular phone', 'cellphone', 'mobile phone', 'smartphone', 'ipod'],
+    match: {
+      categoryId: 'smartphones',
+      deviceLabel: 'Smartphone / Mobile Device',
+      estimatedWeightKg: 0.25,
+      ratePerKg: 210,
+    },
+  },
+
+  // Pendrives, USB Sticks, Memory Cards, Hard Disks & SSDs
+  {
+    keywords: [
+      'pendrive',
+      'pen drive',
+      'usb',
+      'flash drive',
+      'thumb drive',
+      'hard disc',
+      'hard disk',
+      'fixed disk',
+      'floppy disk',
+      'cd-rom',
+      'optical disc',
+      'ssd',
+      'memory stick',
+    ],
+    match: {
+      categoryId: 'laptops',
+      deviceLabel: 'Hard Disk / Pendrive / Storage Scrap',
+      estimatedWeightKg: 0.35,
+      ratePerKg: 260,
+    },
+  },
+
+  // Motherboards, RAM, Circuit Boards & Electronic Modules
+  {
+    keywords: [
+      'motherboard',
+      'circuit board',
+      'printed circuit',
+      'pcb',
+      'oscilloscope',
+      'silicon',
+      'microchip',
+      'processor',
+      'ram',
+    ],
+    match: {
+      categoryId: 'circuit-boards',
+      deviceLabel: 'Motherboard / PCB Scrap',
+      estimatedWeightKg: 0.85,
+      ratePerKg: 340,
+    },
+  },
+
+  // Laptops & Desktops
   {
     keywords: ['laptop', 'notebook computer', 'notebook,'],
     match: {
       categoryId: 'laptops',
-      deviceLabel: 'Laptop / Notebook Computer',
+      deviceLabel: 'Laptop / Notebook Scrap',
       estimatedWeightKg: 2.2,
+      ratePerKg: 280,
     },
   },
   {
-    keywords: ['desktop computer', 'server', 'tower'],
+    keywords: ['desktop computer', 'server', 'computer tower', 'case,'],
     match: {
       categoryId: 'laptops',
-      deviceLabel: 'Desktop Computer Unit',
+      deviceLabel: 'Desktop / CPU Hardware Scrap',
       estimatedWeightKg: 6.5,
+      ratePerKg: 240,
     },
   },
   {
-    keywords: ['monitor', 'crt screen', 'screen,', 'lcd', 'led display'],
+    keywords: ['monitor', 'crt screen', 'screen,', 'television', 'tv'],
     match: {
       categoryId: 'laptops',
-      deviceLabel: 'Display Screen / Monitor',
-      estimatedWeightKg: 4.0,
+      deviceLabel: 'Display Monitor / TV Panel',
+      estimatedWeightKg: 4.5,
+      ratePerKg: 95,
     },
   },
   {
-    keywords: ['computer keyboard', 'typewriter keyboard', 'space bar', 'keyboard'],
+    keywords: ['computer keyboard', 'typewriter keyboard', 'space bar', 'computer mouse', 'mouse,', 'joystick'],
     match: {
       categoryId: 'laptops',
-      deviceLabel: 'Computer Keyboard',
-      estimatedWeightKg: 0.8,
-    },
-  },
-  {
-    keywords: ['computer mouse', 'mouse,'],
-    match: {
-      categoryId: 'laptops',
-      deviceLabel: 'Computer Mouse',
-      estimatedWeightKg: 0.15,
-    },
-  },
-  {
-    keywords: ['hard disc', 'hard disk', 'fixed disk', 'ssd', 'motherboard'],
-    match: {
-      categoryId: 'laptops',
-      deviceLabel: 'Storage Drive / Internal Hardware',
-      estimatedWeightKg: 0.6,
+      deviceLabel: 'Computer Peripheral (Keyboard / Mouse)',
+      estimatedWeightKg: 0.5,
+      ratePerKg: 130,
     },
   },
 
-  // Cables, Switches & Conductors
+  // Cables, Wires & Adapters
   {
-    keywords: ['electric switch', 'electrical switch', 'adapter', 'charger', 'cable', 'cord', 'wire'],
+    keywords: ['electric switch', 'electrical switch', 'coil, spiral', 'cable', 'cord', 'wire', 'plug', 'connector'],
     match: {
       categoryId: 'cables',
-      deviceLabel: 'Cables, Adapter & Wiring',
-      estimatedWeightKg: 0.8,
-    },
-  },
-  {
-    keywords: ['coil, spiral', 'copper'],
-    match: {
-      categoryId: 'cables',
-      deviceLabel: 'Coiled Copper Wire / Harness',
-      estimatedWeightKg: 1.2,
-    },
-  },
-
-  // Circuit Boards & Electronics
-  {
-    keywords: ['oscilloscope', 'circuit', 'pcb', 'board', 'chip'],
-    match: {
-      categoryId: 'circuit-boards',
-      deviceLabel: 'Electronic Circuit / Test Board',
-      estimatedWeightKg: 1.5,
+      deviceLabel: 'Copper Cables / Wires / Adapters',
+      estimatedWeightKg: 1.0,
+      ratePerKg: 340,
     },
   },
 
   // Batteries
   {
-    keywords: ['battery', 'batteries', 'lithium', 'cell'],
+    keywords: ['battery', 'batteries', 'lithium'],
     match: {
       categoryId: 'batteries',
-      deviceLabel: 'Electronic Battery Pack',
+      deviceLabel: 'Battery / Cell Scrap',
       estimatedWeightKg: 0.5,
+      ratePerKg: 150,
     },
   },
 
   // Appliances & Electrical Equipment
   {
-    keywords: ['printer'],
+    keywords: [
+      'printer',
+      'photocopier',
+      'scanner',
+      'home theater',
+      'home theatre',
+      'loudspeaker',
+      'speaker unit',
+      'speaker system',
+      'microphone',
+      'cassette player',
+      'tape player',
+      'cd player',
+      'projector',
+      'reflex camera',
+      'polaroid camera',
+      'microwave',
+      'toaster',
+      'waffle iron',
+      'crock pot',
+      'espresso maker',
+      'hair dryer',
+      'hair drier',
+      'blow dryer',
+      'blow drier',
+      'hand blower',
+      'smoothing iron',
+      'iron, smoothing',
+      'electric fan',
+      'blower',
+      'space heater',
+      'vacuum, vacuum cleaner',
+      'washing machine',
+      'automatic washer',
+      'dishwasher',
+      'refrigerator',
+      'icebox',
+      'sewing machine',
+      'power drill',
+      'table lamp',
+      'torch',
+      'digital clock',
+      'digital watch',
+      'remote control',
+      'dial telephone',
+      'pay-phone',
+      'scale, weighing machine',
+      'spotlight',
+      'solar dish',
+      'solar collector',
+    ],
     match: {
       categoryId: 'appliances',
-      deviceLabel: 'Desktop Printer',
-      estimatedWeightKg: 5.5,
-    },
-  },
-  {
-    keywords: ['photocopier', 'scanner'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Photocopier / Scanner Unit',
-      estimatedWeightKg: 12.0,
-    },
-  },
-  {
-    keywords: ['television', 'tv'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Television Set',
-      estimatedWeightKg: 9.0,
-    },
-  },
-  {
-    keywords: ['home theater', 'home theatre', 'soundbar'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Home Theater System',
-      estimatedWeightKg: 6.0,
-    },
-  },
-  {
-    keywords: ['loudspeaker', 'speaker unit', 'speaker system', 'speaker'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Audio Speaker / Loudspeaker',
+      deviceLabel: 'Electrical Appliance / Hardware',
       estimatedWeightKg: 2.5,
-    },
-  },
-  {
-    keywords: ['microphone', 'headphone', 'earphone'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Audio / Electronic Accessory',
-      estimatedWeightKg: 0.4,
-    },
-  },
-  {
-    keywords: ['cassette player', 'tape player', 'cd player', 'dvd'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Audio / Media Player',
-      estimatedWeightKg: 2.0,
-    },
-  },
-  {
-    keywords: ['projector'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Digital Projector',
-      estimatedWeightKg: 3.0,
-    },
-  },
-  {
-    keywords: ['reflex camera', 'polaroid camera', 'camera'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Digital / Electronic Camera',
-      estimatedWeightKg: 0.8,
-    },
-  },
-  {
-    keywords: ['microwave'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Microwave Oven',
-      estimatedWeightKg: 11.0,
-    },
-  },
-  {
-    keywords: ['toaster'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Toaster',
-      estimatedWeightKg: 1.8,
-    },
-  },
-  {
-    keywords: ['waffle iron'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Waffle Maker',
-      estimatedWeightKg: 2.0,
-    },
-  },
-  {
-    keywords: ['crock pot'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Slow Cooker',
-      estimatedWeightKg: 3.5,
-    },
-  },
-  {
-    keywords: ['espresso maker', 'coffee maker'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Coffee / Espresso Maker',
-      estimatedWeightKg: 4.0,
-    },
-  },
-  {
-    keywords: ['hair dryer', 'hair drier', 'blow dryer', 'blow drier', 'hand blower'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Hair Dryer',
-      estimatedWeightKg: 0.7,
-    },
-  },
-  {
-    keywords: ['smoothing iron', 'iron, smoothing'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Iron',
-      estimatedWeightKg: 1.4,
-    },
-  },
-  {
-    keywords: ['electric fan', 'blower', 'fan'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Fan',
-      estimatedWeightKg: 3.2,
-    },
-  },
-  {
-    keywords: ['space heater', 'heater'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Room Heater',
-      estimatedWeightKg: 3.5,
-    },
-  },
-  {
-    keywords: ['vacuum, vacuum cleaner', 'vacuum cleaner'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Vacuum Cleaner',
-      estimatedWeightKg: 4.8,
-    },
-  },
-  {
-    keywords: ['washing machine', 'automatic washer'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Washing Machine',
-      estimatedWeightKg: 25.0,
-    },
-  },
-  {
-    keywords: ['dishwasher'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Dishwasher',
-      estimatedWeightKg: 22.0,
-    },
-  },
-  {
-    keywords: ['refrigerator', 'icebox', 'fridge'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Refrigerator',
-      estimatedWeightKg: 30.0,
-    },
-  },
-  {
-    keywords: ['sewing machine'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Sewing Machine',
-      estimatedWeightKg: 6.5,
-    },
-  },
-  {
-    keywords: ['power drill', 'drill'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Power Drill',
-      estimatedWeightKg: 2.1,
-    },
-  },
-  {
-    keywords: ['table lamp', 'lamp'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Table Lamp',
-      estimatedWeightKg: 1.4,
-    },
-  },
-  {
-    keywords: ['torch', 'flashlight'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'LED Flashlight / Torch',
-      estimatedWeightKg: 0.35,
-    },
-  },
-  {
-    keywords: ['digital clock', 'digital watch', 'smartwatch'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Digital Clock / Smartwatch',
-      estimatedWeightKg: 0.3,
-    },
-  },
-  {
-    keywords: ['remote control'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Remote Control',
-      estimatedWeightKg: 0.2,
-    },
-  },
-  {
-    keywords: ['joystick', 'gamepad', 'controller'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Game Controller / Joystick',
-      estimatedWeightKg: 0.45,
-    },
-  },
-  {
-    keywords: ['dial telephone', 'pay-phone', 'telephone'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Landline Telephone',
-      estimatedWeightKg: 1.1,
-    },
-  },
-  {
-    keywords: ['scale, weighing machine', 'weighing scale'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Digital Weighing Scale',
-      estimatedWeightKg: 1.5,
-    },
-  },
-  {
-    keywords: ['spotlight'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Electric Spotlight Fixture',
-      estimatedWeightKg: 1.8,
-    },
-  },
-  {
-    keywords: ['solar dish', 'solar collector', 'solar panel'],
-    match: {
-      categoryId: 'appliances',
-      deviceLabel: 'Solar Panel / Collector',
-      estimatedWeightKg: 8.0,
+      ratePerKg: 115,
     },
   },
 ];
 
-const NON_PCB_NATURAL_KEYWORDS = [
-  'lion', 'tiger', 'leopard', 'cheetah', 'jaguar', 'cougar', 'lynx', 'bear', 'wolf', 'fox',
-  'elephant', 'zebra', 'giraffe', 'horse', 'cow', 'deer', 'monkey', 'gorilla', 'chimpanzee',
-  'frog', 'snake', 'lizard', 'gecko', 'chameleon', 'iguana', 'turtle', 'crocodile', 'alligator',
-  'bird', 'parrot', 'macaw', 'peacock', 'cock', 'hen', 'duck', 'goose', 'owl', 'eagle',
-  'dog', 'terrier', 'retriever', 'spaniel', 'hound', 'shepherd', 'poodle', 'pug', 'husky', 'cat',
-  'apple', 'granny smith', 'banana', 'orange', 'lemon', 'broccoli', 'cabbage', 'cauliflower',
-  'cucumber', 'pepper', 'mushroom', 'corn', 'strawberry', 'pineapple', 'pizza', 'burger',
-  'daisy', 'flower', 'rapeseed', 'acorn', 'fungus', 'coral', 'reef', 'alp', 'valley', 'cliff',
-  'lakeside', 'seashore', 'sandbar', 'forest', 'park bench', 'grasshopper', 'mantis', 'beetle',
-  'butterfly', 'dragonfly', 'spider', 'car', 'truck', 'bus', 'tractor', 'bicycle', 'jersey', 'shirt',
+const NON_EWASTE_BLOCKLIST = [
+  'web site',
+  'website',
+  'hamster',
+  'lion',
+  'tiger',
+  'leopard',
+  'cheetah',
+  'jaguar',
+  'cougar',
+  'lynx',
+  'bear',
+  'wolf',
+  'fox',
+  'elephant',
+  'zebra',
+  'giraffe',
+  'horse',
+  'cow',
+  'deer',
+  'monkey',
+  'gorilla',
+  'chimpanzee',
+  'frog',
+  'snake',
+  'lizard',
+  'gecko',
+  'chameleon',
+  'iguana',
+  'turtle',
+  'crocodile',
+  'alligator',
+  'bird',
+  'parrot',
+  'macaw',
+  'peacock',
+  'cock',
+  'hen',
+  'duck',
+  'goose',
+  'owl',
+  'eagle',
+  'dog',
+  'terrier',
+  'retriever',
+  'spaniel',
+  'hound',
+  'shepherd',
+  'poodle',
+  'pug',
+  'husky',
+  'cat',
+  'apple',
+  'granny smith',
+  'banana',
+  'orange',
+  'lemon',
+  'broccoli',
+  'cabbage',
+  'cauliflower',
+  'cucumber',
+  'pepper',
+  'mushroom',
+  'corn',
+  'strawberry',
+  'pineapple',
+  'pizza',
+  'burger',
+  'daisy',
+  'flower',
+  'rapeseed',
+  'acorn',
+  'fungus',
+  'coral',
+  'reef',
+  'alp',
+  'valley',
+  'cliff',
+  'lakeside',
+  'seashore',
+  'sandbar',
+  'forest',
+  'park bench',
+  'grasshopper',
+  'mantis',
+  'beetle',
+  'butterfly',
+  'dragonfly',
+  'spider',
+  'car',
+  'truck',
+  'bus',
+  'tractor',
+  'bicycle',
+  'jersey',
+  'shirt',
 ];
 
 let modelPromise: Promise<mobilenet.MobileNet> | null = null;
@@ -476,20 +384,22 @@ function formatPrimaryLabel(className: string): string {
   return first.replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-function analyzePcbVisualSignature(
+// Detects scrap PCB / motherboard / hard-drive circuit features (solder mask + metallic traces/pins)
+function analyzeScrapBoardSignature(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number
 ): {
-  pcbScore: number;
+  boardScore: number;
   solderMaskRatio: number;
+  metallicRatio: number;
   edgeDensity: number;
 } {
   const { data } = ctx.getImageData(0, 0, width, height);
   const totalPixels = width * height;
-  let greenPcbPixels = 0;
-  let bluePcbPixels = 0;
-  let metallicGoldPixels = 0;
+  let greenBoardPixels = 0;
+  let blueBoardPixels = 0;
+  let metallicPixels = 0;
   let highContrastEdges = 0;
 
   for (let y = 0; y < height; y++) {
@@ -499,19 +409,19 @@ function analyzePcbVisualSignature(
       const g = data[idx + 1];
       const b = data[idx + 2];
 
-      if (g > 45 && g < 190 && g > r * 1.25 && g > b * 1.15 && r < 130) {
-        greenPcbPixels++;
+      if (g > 40 && g < 195 && g > r * 1.18 && g > b * 1.1 && r < 140) {
+        greenBoardPixels++;
       }
 
-      if (b > 65 && b < 200 && b > r * 1.4 && b > g * 1.15) {
-        bluePcbPixels++;
+      if (b > 55 && b < 205 && b > r * 1.25 && b > g * 1.08) {
+        blueBoardPixels++;
       }
 
       if (
-        (r > 150 && g > 110 && b < 90) ||
-        (Math.abs(r - g) < 12 && Math.abs(g - b) < 12 && r > 170)
+        (r > 145 && g > 105 && b < 95) ||
+        (Math.abs(r - g) < 16 && Math.abs(g - b) < 16 && r > 140)
       ) {
-        metallicGoldPixels++;
+        metallicPixels++;
       }
 
       if (x > 0 && y > 0) {
@@ -522,23 +432,23 @@ function analyzePcbVisualSignature(
           Math.abs(g - data[leftIdx + 1]) +
           Math.abs(r - data[topIdx]) +
           Math.abs(g - data[topIdx + 1]);
-        if (diff > 110) {
+        if (diff > 95) {
           highContrastEdges++;
         }
       }
     }
   }
 
-  const solderMaskRatio = (greenPcbPixels + bluePcbPixels) / totalPixels;
-  const metallicRatio = metallicGoldPixels / totalPixels;
+  const solderMaskRatio = (greenBoardPixels + blueBoardPixels) / totalPixels;
+  const metallicRatio = metallicPixels / totalPixels;
   const edgeDensity = highContrastEdges / totalPixels;
 
-  let pcbScore = 0;
-  if (solderMaskRatio > 0.16 && edgeDensity > 0.15 && metallicRatio > 0.03) {
-    pcbScore = Math.min(0.91, 0.55 + solderMaskRatio * 0.6 + edgeDensity * 0.4);
+  let boardScore = 0;
+  if (solderMaskRatio > 0.1 && metallicRatio > 0.04 && edgeDensity > 0.12) {
+    boardScore = Math.min(0.92, 0.52 + solderMaskRatio * 0.65 + metallicRatio * 0.5 + edgeDensity * 0.35);
   }
 
-  return { pcbScore, solderMaskRatio, edgeDensity };
+  return { boardScore, solderMaskRatio, metallicRatio, edgeDensity };
 }
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
@@ -580,15 +490,18 @@ export async function classifyEwasteImage(imageSrc: string): Promise<Classificat
       topPredictions: [],
       errorTitle: 'Unrecognized Image',
       errorMessage:
-        'No recognizable object was detected in this image. Please upload a clear photo of an electronic or electrical device.',
+        'No recognizable object was detected in this image. Please upload a clear photo of scrap electronics, motherboards, hard disks, pendrives, routers, or cables.',
     };
   }
 
   const top1 = predictions[0];
+  const top1Lower = top1.className.toLowerCase();
   const top1Label = formatPrimaryLabel(top1.className);
   const top1Pct = Number((top1.probability * 100).toFixed(1));
 
-  // 1. Check top predictions for a matching electronic/electrical device
+  // Reject clear phone screenshots / memes / non-e-waste subjects when dominant
+  const top1IsBlocked = NON_EWASTE_BLOCKLIST.some((kw) => top1Lower.includes(kw));
+
   let bestElectronic: { match: ElectronicClassMatch; probability: number; index: number } | null =
     null;
   for (let i = 0; i < predictions.length; i++) {
@@ -600,63 +513,63 @@ export async function classifyEwasteImage(imageSrc: string): Promise<Classificat
   }
 
   if (bestElectronic) {
-    const topTwoLower = predictions
-      .slice(0, 2)
-      .map((p) => p.className.toLowerCase())
-      .join(' ');
-    const stronglyNatural =
+    const isOverriddenByBlockedTop1 =
       bestElectronic.index > 0 &&
-      top1.probability > 0.65 &&
-      NON_PCB_NATURAL_KEYWORDS.some((kw) => topTwoLower.includes(kw));
+      top1IsBlocked &&
+      top1.probability > 0.22 &&
+      bestElectronic.probability < top1.probability;
 
-    if (!stronglyNatural && bestElectronic.probability >= 0.05) {
+    if (!isOverriddenByBlockedTop1 && bestElectronic.probability >= 0.06) {
+      const ratePerKg = bestElectronic.match.ratePerKg;
+      const estimatedWeightKg = bestElectronic.match.estimatedWeightKg;
+      const estimatedPriceInr = Math.round(ratePerKg * estimatedWeightKg);
+
       return {
         ok: true,
         categoryId: bestElectronic.match.categoryId,
         detectedObjectName: bestElectronic.match.deviceLabel,
         confidence: Number((bestElectronic.probability * 100).toFixed(1)),
-        estimatedWeightKg: bestElectronic.match.estimatedWeightKg,
+        estimatedWeightKg,
+        ratePerKg,
+        estimatedPriceInr,
         topPredictions,
       };
     }
   }
 
-  // 2. Check PCB visual signature if not an obvious natural/animal/food/vehicle subject
-  const topTwoLower = predictions
-    .slice(0, 2)
-    .map((p) => p.className.toLowerCase())
-    .join(' ');
-  const looksNaturalOrNonPcb = NON_PCB_NATURAL_KEYWORDS.some((kw) => topTwoLower.includes(kw));
-
-  if (!looksNaturalOrNonPcb && top1.probability < 0.65) {
-    const pcbCheck = analyzePcbVisualSignature(ctx, size, size);
-    if (pcbCheck.pcbScore >= 0.62) {
+  // Fallback check for bare motherboard / PCB / hard-disk circuit scrap
+  if (!top1IsBlocked || top1.probability < 0.35) {
+    const boardCheck = analyzeScrapBoardSignature(ctx, size, size);
+    if (boardCheck.boardScore >= 0.6) {
+      const ratePerKg = 340;
+      const estimatedWeightKg = 0.85;
       return {
         ok: true,
         categoryId: 'circuit-boards',
-        detectedObjectName: 'Printed Circuit Board (PCB)',
-        confidence: Number((pcbCheck.pcbScore * 100).toFixed(1)),
-        estimatedWeightKg: 1.2,
+        detectedObjectName: 'Scrap Motherboard / Circuit Board (PCB)',
+        confidence: Number((boardCheck.boardScore * 100).toFixed(1)),
+        estimatedWeightKg,
+        ratePerKg,
+        estimatedPriceInr: Math.round(ratePerKg * estimatedWeightKg),
         topPredictions,
       };
     }
   }
 
-  // 3. Reject clearly non-e-waste images
-  if (top1.probability >= 0.2) {
+  if (top1.probability >= 0.15 || top1IsBlocked) {
     return {
       ok: false,
       topPredictions,
       errorTitle: 'Non-E-Waste Image Detected',
-      errorMessage: `Detected "${top1Label}" (${top1Pct}% confidence), which does not appear to be an electronic or electrical scrap item. Please upload a clear photo of a smartphone, laptop, router, circuit board, cable, battery, or appliance.`,
+      errorMessage: `Detected "${top1Label}" (${top1Pct}% confidence). Please upload a clear photo of actual e-waste scrap such as a motherboard, hard disk, pendrive, Wi-Fi router, tablet, cable, or appliance.`,
     };
   }
 
   return {
     ok: false,
     topPredictions,
-    errorTitle: 'Could Not Identify Electrical Device',
+    errorTitle: 'Could Not Identify E-Waste Item',
     errorMessage:
-      'The uploaded image is too unclear or does not match a known electrical/electronic device. Please upload a sharper, well-lit photo or choose a category manually.',
+      'Could not confidently identify the electronic scrap item. Try a closer, well-lit photo of the hardware or select the category manually.',
   };
 }

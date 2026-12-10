@@ -6,6 +6,7 @@ import {
   classifyEwasteImage,
   getEwasteVisionModel,
   ClassificationOutcome,
+  EwasteCategoryId,
 } from '../../utils/ewasteClassifier';
 import {
   Camera,
@@ -18,30 +19,37 @@ import {
   WifiOff,
   Save,
   XCircle,
+  IndianRupee,
 } from 'lucide-react';
 
 const FALLBACK_CATEGORY_RATES: Array<{ keywords: string[]; rate: number }> = [
-  { keywords: ['pcb', 'printed circuit', 'circuit board', 'motherboard'], rate: 320 },
-  { keywords: ['copper', 'cable', 'wire', 'harness'], rate: 340 },
-  { keywords: ['lithium', 'battery', 'batteries'], rate: 150 },
-  { keywords: ['laptop', 'notebook', 'computer', 'server', 'monitor', 'screen'], rate: 280 },
-  { keywords: ['smartphone', 'mobile', 'phone', 'tablet', 'router', 'modem', 'wireless', 'network'], rate: 160 },
-  { keywords: ['motor', 'transformer', 'appliance', 'appliances', 'fan', 'iron', 'toaster'], rate: 110 },
+  { keywords: ['pcb', 'printed circuit', 'circuit board', 'motherboard'], rate: 340 },
+  { keywords: ['copper', 'cable', 'wire', 'harness', 'cord'], rate: 340 },
+  { keywords: ['lithium', 'battery', 'batteries', 'cell'], rate: 150 },
+  { keywords: ['laptop', 'notebook', 'computer', 'server', 'hard disk', 'storage'], rate: 280 },
+  { keywords: ['monitor', 'screen', 'lcd', 'led', 'tv', 'television'], rate: 95 },
+  {
+    keywords: ['smartphone', 'mobile', 'phone', 'tablet', 'ipad', 'router', 'modem', 'wireless', 'network'],
+    rate: 190,
+  },
+  { keywords: ['motor', 'transformer', 'appliance', 'appliances', 'fan', 'iron', 'toaster'], rate: 115 },
 ];
 
 function getFallbackRate(categoryName?: string): number {
-  if (!categoryName) return 140;
+  if (!categoryName) return 160;
   const lower = categoryName.toLowerCase();
   for (const entry of FALLBACK_CATEGORY_RATES) {
     if (entry.keywords.some((kw) => lower.includes(kw))) {
       return entry.rate;
     }
   }
-  return 140;
+  return 160;
 }
 
-function getRecordPrice(record?: PriceRecord): number {
-  if (!record) return 140;
+function getRecordPrice(record?: PriceRecord, overrideRate?: number): number {
+  if (overrideRate && overrideRate > 0) return overrideRate;
+  if (!record) return 160;
+
   const r = record as unknown as Record<string, unknown>;
   const candidates = [
     r.benchmark_price,
@@ -70,48 +78,92 @@ function getRecordPrice(record?: PriceRecord): number {
 }
 
 const DEFAULT_FALLBACK_PRICES: PriceRecord[] = [
-  { category_id: 1, category_name: 'Smartphones & Networking Gear', benchmark_price: 160 } as unknown as PriceRecord,
-  { category_id: 2, category_name: 'Laptops, Monitors & IT Hardware', benchmark_price: 280 } as unknown as PriceRecord,
-  { category_id: 3, category_name: 'Copper Cables & Wiring', benchmark_price: 340 } as unknown as PriceRecord,
-  { category_id: 4, category_name: 'Printed Circuit Boards (PCBs)', benchmark_price: 320 } as unknown as PriceRecord,
-  { category_id: 5, category_name: 'Electrical Appliances & Motors', benchmark_price: 110 } as unknown as PriceRecord,
-  { category_id: 6, category_name: 'Lithium & E-Waste Batteries', benchmark_price: 150 } as unknown as PriceRecord,
+  {
+    category_id: 1,
+    category_name: 'Smartphones, Tablets & Routers',
+    benchmark_price: 190,
+  } as unknown as PriceRecord,
+  {
+    category_id: 2,
+    category_name: 'Laptops, Storage & IT Hardware',
+    benchmark_price: 280,
+  } as unknown as PriceRecord,
+  {
+    category_id: 3,
+    category_name: 'Motherboards & Printed Circuit Boards (PCBs)',
+    benchmark_price: 340,
+  } as unknown as PriceRecord,
+  {
+    category_id: 4,
+    category_name: 'Copper Cables, Wires & Adapters',
+    benchmark_price: 340,
+  } as unknown as PriceRecord,
+  {
+    category_id: 5,
+    category_name: 'Lithium & E-Waste Batteries',
+    benchmark_price: 150,
+  } as unknown as PriceRecord,
+  {
+    category_id: 6,
+    category_name: 'Electrical Appliances & Display Panels',
+    benchmark_price: 115,
+  } as unknown as PriceRecord,
 ];
 
-const CATEGORY_MAP: Record<string, { matchTerms: string[]; safety: string[] }> = {
+const CATEGORY_MAP: Record<EwasteCategoryId, { matchTerms: string[]; safety: string[] }> = {
   smartphones: {
-    matchTerms: ['smartphone', 'mobile', 'phone', 'router', 'modem', 'wireless', 'other electronic', 'printed circuit', 'computer'],
+    matchTerms: [
+      'smartphone',
+      'mobile',
+      'phone',
+      'tablet',
+      'ipad',
+      'router',
+      'modem',
+      'wireless',
+      'network',
+      'other electronic',
+    ],
     safety: [
-      'Perform a full factory reset and remove SIM/SD cards or router credentials before handover.',
-      'Do not puncture or bend batteries; keep away from heat and moisture.',
+      'Perform a factory reset and wipe personal data, SIM/SD cards, or router settings before handover.',
+      'Do not puncture or bend batteries; keep away from direct heat or moisture.',
     ],
   },
   laptops: {
-    matchTerms: ['laptop', 'computer', 'monitor', 'screen', 'lcd', 'crt', 'printed circuit'],
+    matchTerms: [
+      'laptop',
+      'notebook',
+      'computer',
+      'storage',
+      'hard disk',
+      'monitor',
+      'screen',
+      'it hardware',
+    ],
     safety: [
       'Wipe or remove internal storage drives before recycling.',
-      'Handle LCD/CRT displays carefully to prevent glass breakage.',
+      'Handle LCD/CRT displays carefully to prevent glass or hazardous backlight breakage.',
     ],
   },
   cables: {
-    matchTerms: ['copper', 'cable', 'wire'],
+    matchTerms: ['copper', 'cable', 'wire', 'adapter', 'cord'],
     safety: [
       'NEVER burn PVC insulation openly — illegal under Indian E-Waste Rules 2022.',
-      'Wear cut-resistant gloves when bundling sharp copper wire ends.',
+      'Wear cut-resistant gloves when bundling sharp copper wire or connector ends.',
     ],
   },
   'circuit-boards': {
-    matchTerms: ['printed circuit', 'pcb', 'circuit', 'computer'],
+    matchTerms: ['motherboard', 'pcb', 'printed circuit', 'circuit', 'board'],
     safety: [
       'Wear nitrile gloves and dust masks; avoid dry grinding or open acid leaching.',
-      'Keep boards dry to prevent solder oxidation.',
+      'Keep boards dry and separated from loose metal shards to prevent short circuits.',
     ],
   },
   appliances: {
-    matchTerms: ['appliance', 'motor', 'other electronic', 'mixed electronic', 'magnet'],
+    matchTerms: ['appliance', 'appliances', 'motor', 'display', 'fan', 'iron', 'toaster'],
     safety: [
       'Discharge capacitors and drain any fluids before dismantling.',
-      'Wear heavy protective gloves when lifting motor assemblies.',
+      'Wear heavy protective gloves when lifting appliance or motor assemblies.',
     ],
   },
   batteries: {
@@ -135,6 +187,7 @@ export const CreateLotPage: React.FC = () => {
   const [aiLoading, setAiLoading] = useState(false);
   const [modelReady, setModelReady] = useState(false);
   const [scanOutcome, setScanOutcome] = useState<ClassificationOutcome | null>(null);
+  const [aiSuggestedRate, setAiSuggestedRate] = useState<number | undefined>(undefined);
 
   const [submitting, setSubmitting] = useState(false);
   const [offlineSaved, setOfflineSaved] = useState(false);
@@ -148,8 +201,11 @@ export const CreateLotPage: React.FC = () => {
       .getPrices()
       .then((data) => {
         if (Array.isArray(data) && data.length > 0) {
-          setPrices(data);
-          setSelectedCategoryId(data[0].category_id);
+          const hasAnyPositivePrice = data.some((item) => getRecordPrice(item) > 0);
+          if (hasAnyPositivePrice) {
+            setPrices(data);
+            setSelectedCategoryId(data[0].category_id);
+          }
         }
       })
       .catch(() => {
@@ -158,7 +214,7 @@ export const CreateLotPage: React.FC = () => {
   }, []);
 
   const selectedCategory = prices.find((p) => p.category_id === selectedCategoryId) || prices[0];
-  const baseRate = getRecordPrice(selectedCategory);
+  const baseRate = getRecordPrice(selectedCategory, aiSuggestedRate);
   const numWeight = parseFloat(weightKg) || 0;
   const estimatedValue = Math.round(baseRate * numWeight * 100) / 100;
   const spreadMin = Math.round(estimatedValue * 0.92 * 100) / 100;
@@ -175,6 +231,7 @@ export const CreateLotPage: React.FC = () => {
     setPreviewUrl(url);
     setAiLoading(true);
     setScanOutcome(null);
+    setAiSuggestedRate(undefined);
 
     try {
       const outcome = await classifyEwasteImage(url);
@@ -191,11 +248,21 @@ export const CreateLotPage: React.FC = () => {
             setSelectedCategoryId(matched.category_id);
           }
         }
-        if (outcome.estimatedWeightKg) {
+
+        if (outcome.ratePerKg && outcome.ratePerKg > 0) {
+          setAiSuggestedRate(outcome.ratePerKg);
+        }
+
+        if (outcome.estimatedWeightKg && outcome.estimatedWeightKg > 0) {
           setWeightKg(String(outcome.estimatedWeightKg));
         }
+
+        const priceNote = outcome.estimatedPriceInr
+          ? ` Est. lot value: ₹${outcome.estimatedPriceInr} (@ ₹${outcome.ratePerKg ?? baseRate}/kg).`
+          : '';
+
         setDescription(
-          `Detected ${outcome.detectedObjectName} (${outcome.confidence}% neural confidence) via on-device MobileNet v2 vision.`
+          `Detected ${outcome.detectedObjectName} (${outcome.confidence}% neural confidence) via on-device MobileNet v2 vision.${priceNote}`
         );
       }
     } catch (err: unknown) {
@@ -322,7 +389,9 @@ export const CreateLotPage: React.FC = () => {
                     <Camera className="w-6 h-6" />
                   </div>
                   <p className="text-xs font-bold">Tap to snap or upload photo</p>
-                  <p className="text-[11px]">Supports JPG, PNG, WEBP (Smartphones, laptops, PCBs, cables, appliances)</p>
+                  <p className="text-[11px]">
+                    Supports JPG, PNG, WEBP (Motherboards, hard disks, pendrives, routers, tablets, cables)
+                  </p>
                 </div>
               )}
             </label>
@@ -332,7 +401,7 @@ export const CreateLotPage: React.FC = () => {
                 <div className="w-5 h-5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
                 <div className="text-xs">
                   <p className="font-bold text-sky-400">Running Neural Vision (MobileNet v2)...</p>
-                  <p className="text-[11px]">Analyzing pixel features on-device</p>
+                  <p className="text-[11px]">Analyzing pixel features & scrap valuation on-device</p>
                 </div>
               </div>
             )}
@@ -388,12 +457,39 @@ export const CreateLotPage: React.FC = () => {
                   <p className="text-xs text-emerald-300 capitalize">Group: {scanOutcome.categoryId}</p>
                 </div>
 
+                {/* Scrap Price & Weight Indicator */}
+                <div className="grid grid-cols-2 gap-2 bg-slate-950/80 p-2.5 rounded-xl border border-emerald-400/25">
+                  <div>
+                    <span className="text-[10px] uppercase text-slate-400 block">Est. Weight</span>
+                    <span className="text-xs font-mono font-bold text-sky-300">
+                      {scanOutcome.estimatedWeightKg ?? numWeight} kg
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] uppercase text-slate-400 flex items-center gap-0.5">
+                      <IndianRupee className="w-2.5 h-2.5 text-emerald-400" />
+                      Price Indicator
+                    </span>
+                    <span className="text-xs font-mono font-bold text-emerald-400">
+                      ₹{scanOutcome.ratePerKg ?? baseRate}/kg (≈₹
+                      {scanOutcome.estimatedPriceInr ??
+                        Math.round(
+                          (scanOutcome.ratePerKg ?? baseRate) *
+                            (scanOutcome.estimatedWeightKg ?? numWeight)
+                        )}
+                      )
+                    </span>
+                  </div>
+                </div>
+
                 {scanOutcome.topPredictions.length > 0 && (
                   <div className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-700 space-y-1">
                     <p className="text-[10px] font-bold uppercase text-sky-400">Top Classifications</p>
                     {scanOutcome.topPredictions.slice(0, 3).map((p, i) => (
                       <div key={i} className="flex justify-between text-[11px] text-slate-300">
-                        <span>{i + 1}. {p.label}</span>
+                        <span>
+                          {i + 1}. {p.label}
+                        </span>
                         <span className="font-mono text-emerald-300">{p.confidence}%</span>
                       </div>
                     ))}
@@ -436,7 +532,10 @@ export const CreateLotPage: React.FC = () => {
               </div>
               <select
                 value={selectedCategory?.category_id ?? selectedCategoryId}
-                onChange={(e) => setSelectedCategoryId(Number(e.target.value))}
+                onChange={(e) => {
+                  setAiSuggestedRate(undefined);
+                  setSelectedCategoryId(Number(e.target.value));
+                }}
                 className="w-full rounded-xl px-3.5 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-400"
               >
                 {prices.map((p) => (
