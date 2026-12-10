@@ -80,6 +80,44 @@ const SECTION_DESCRIPTIONS: Record<string, { title: string; description: string 
   },
 };
 
+const TOUR_SEEN_KEY = 'ecoscrap_demo_tour_seen_sessions';
+const TOUR_ACTIVE_SESSION_KEY = 'ecoscrap_demo_active_session';
+
+function getSeenSessions(): Set<string> {
+  try {
+    const raw = sessionStorage.getItem(TOUR_SEEN_KEY);
+    if (!raw) return new Set<string>();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set<string>(parsed.map(String)) : new Set<string>();
+  } catch {
+    return new Set<string>();
+  }
+}
+
+function markSessionSeen(sessionKey: string): void {
+  try {
+    const seen = getSeenSessions();
+    seen.add(sessionKey);
+    sessionStorage.setItem(TOUR_SEEN_KEY, JSON.stringify(Array.from(seen)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearSessionSeen(sessionKey?: string): void {
+  try {
+    if (!sessionKey) {
+      sessionStorage.removeItem(TOUR_SEEN_KEY);
+      return;
+    }
+    const seen = getSeenSessions();
+    seen.delete(sessionKey);
+    sessionStorage.setItem(TOUR_SEEN_KEY, JSON.stringify(Array.from(seen)));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function isDemoAccountActive(): boolean {
   try {
     const explicitDemoFlag =
@@ -100,6 +138,7 @@ function isDemoAccountActive(): boolean {
         lowerRaw.includes('"isdemo":true') ||
         lowerRaw.includes('ramesh') ||
         lowerRaw.includes('ecogreen') ||
+        lowerRaw.includes('deshmukh') ||
         lowerRaw.includes('demo')
       ) {
         return true;
@@ -110,6 +149,7 @@ function isDemoAccountActive(): boolean {
     if (
       visibleText.includes('ramesh yadav') ||
       visibleText.includes('ecogreen') ||
+      visibleText.includes('deshmukh') ||
       visibleText.includes('demo')
     ) {
       return true;
@@ -120,6 +160,7 @@ function isDemoAccountActive(): boolean {
   return false;
 }
 
+// Stable per-demo-user/role session key (independent of sub-route like /create-lot)
 function getDemoSessionKey(): string {
   try {
     for (let i = 0; i < localStorage.length; i++) {
@@ -128,13 +169,35 @@ function getDemoSessionKey(): string {
       const raw = localStorage.getItem(k);
       if (!raw || !raw.startsWith('{')) continue;
       const parsed = JSON.parse(raw);
-      const id = parsed?.email ?? parsed?.id ?? parsed?.user_id ?? parsed?.role ?? parsed?.name;
-      if (id) return `demo:${String(id).trim().toLowerCase()}`;
+      const userObj = parsed?.user && typeof parsed.user === 'object' ? parsed.user : parsed;
+      const id =
+        userObj?.email ??
+        userObj?.id ??
+        userObj?.user_id ??
+        userObj?.role ??
+        userObj?.name;
+      if (id) return `demo-user:${String(id).trim().toLowerCase()}`;
     }
   } catch {
     // ignore JSON errors
   }
-  return `demo:${window.location.pathname}`;
+
+  try {
+    const saved = sessionStorage.getItem(TOUR_ACTIVE_SESSION_KEY);
+    if (saved) return saved;
+
+    const text = (document.body.innerText || '').toLowerCase();
+    let inferred = 'demo-role:default';
+    if (text.includes('ramesh') || text.includes('collector')) inferred = 'demo-role:collector';
+    else if (text.includes('ecogreen') || text.includes('deshmukh') || text.includes('recycler'))
+      inferred = 'demo-role:recycler';
+    else if (text.includes('verifier') || text.includes('admin')) inferred = 'demo-role:admin';
+
+    sessionStorage.setItem(TOUR_ACTIVE_SESSION_KEY, inferred);
+    return inferred;
+  } catch {
+    return 'demo-role:default';
+  }
 }
 
 function getDescriptionForItem(
@@ -193,11 +256,9 @@ const PointingRobotCharacter: React.FC<{ pointLeft?: boolean }> = ({ pointLeft =
       }
     `}</style>
     <g className="eco-bot-float">
-      {/* Antenna */}
       <line x1="62" y1="8" x2="62" y2="21" stroke="#22D3EE" strokeWidth="3.5" strokeLinecap="round" />
       <circle cx="62" cy="7" r="5" fill="#34D399" />
 
-      {/* Head */}
       <rect
         x="36"
         y="21"
@@ -208,18 +269,15 @@ const PointingRobotCharacter: React.FC<{ pointLeft?: boolean }> = ({ pointLeft =
         stroke="#22D3EE"
         strokeWidth="3"
       />
-      {/* Ear pods */}
       <rect x="30" y="32" width="6" height="14" rx="3" fill="#22D3EE" />
       <rect x="88" y="32" width="6" height="14" rx="3" fill="#22D3EE" />
 
-      {/* Visor & Glowing Eyes */}
       <rect x="42" y="28" width="40" height="20" rx="8" fill="#061218" />
       <g className="eco-bot-eyes">
         <circle cx="53" cy="38" r="4.5" fill="#22D3EE" />
         <circle cx="71" cy="38" r="4.5" fill="#22D3EE" />
       </g>
 
-      {/* Left Arm Pointing Directly at Highlighted Section */}
       {pointLeft ? (
         <g className="eco-bot-point">
           <rect
@@ -241,11 +299,9 @@ const PointingRobotCharacter: React.FC<{ pointLeft?: boolean }> = ({ pointLeft =
         </g>
       )}
 
-      {/* Right Arm */}
       <rect x="88" y="64" width="10" height="22" rx="5" fill="#163849" stroke="#22D3EE" strokeWidth="2" />
       <circle cx="93" cy="89" r="5" fill="#22D3EE" />
 
-      {/* Torso */}
       <rect
         x="38"
         y="61"
@@ -269,7 +325,6 @@ const PointingRobotCharacter: React.FC<{ pointLeft?: boolean }> = ({ pointLeft =
         ♻
       </text>
 
-      {/* Legs */}
       <rect x="48" y="95" width="9" height="13" rx="4" fill="#163849" stroke="#22D3EE" strokeWidth="2" />
       <rect x="67" y="95" width="9" height="13" rx="4" fill="#163849" stroke="#22D3EE" strokeWidth="2" />
       <ellipse cx="62" cy="113" rx="20" ry="4" fill="#22D3EE" fillOpacity="0.4" />
@@ -288,8 +343,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   const [currentStep, setCurrentStep] = useState(0);
   const [liveRect, setLiveRect] = useState<DOMRect | null>(null);
   const [botPos, setBotPos] = useState<{ x: number; y: number }>({ x: 300, y: 150 });
-  const lastTriggeredSessionRef = useRef<string | null>(null);
-  const dismissedSessionRef = useRef<string | null>(null);
+  const evaluatedSessionRef = useRef<string | null>(null);
 
   const isVisible = ready && (controlledOpen !== undefined ? controlledOpen : internalOpen);
 
@@ -377,33 +431,60 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
     }
 
     const sessionKey = getDemoSessionKey();
-    if (dismissedSessionRef.current === sessionKey) return;
+    if (evaluatedSessionRef.current === sessionKey) return;
+    evaluatedSessionRef.current = sessionKey;
 
-    if (lastTriggeredSessionRef.current !== sessionKey) {
-      lastTriggeredSessionRef.current = sessionKey;
-      setCurrentStep(0);
-      setInternalOpen(true);
-      buildTourSteps();
+    const seenSessions = getSeenSessions();
+    if (seenSessions.has(sessionKey)) {
+      setInternalOpen(false);
+      return;
     }
+
+    markSessionSeen(sessionKey);
+    setCurrentStep(0);
+    setInternalOpen(true);
+    buildTourSteps();
   }, [ready, demoOnly, buildTourSteps]);
 
   useEffect(() => {
     const pauseForMenu = () => {
-      dismissedSessionRef.current = getDemoSessionKey();
+      markSessionSeen(getDemoSessionKey());
       setInternalOpen(false);
     };
 
-    const startAfterRoleSelect = () => {
+    const startAfterRoleSelect = (evt?: Event) => {
       localStorage.setItem('ecoscrap_is_demo', 'true');
-      dismissedSessionRef.current = null;
-      lastTriggeredSessionRef.current = null;
-      setCurrentStep(0);
-      setInternalOpen(true);
-      buildTourSteps();
+      const customEvt = evt as CustomEvent<{ role?: string }> | undefined;
+      const roleKey = customEvt?.detail?.role
+        ? `demo-role:${customEvt.detail.role.toLowerCase()}`
+        : null;
+
+      try {
+        sessionStorage.removeItem(TOUR_ACTIVE_SESSION_KEY);
+      } catch {
+        // ignore storage errors
+      }
+
+      window.setTimeout(() => {
+        const nextKey = roleKey || getDemoSessionKey();
+        try {
+          sessionStorage.setItem(TOUR_ACTIVE_SESSION_KEY, nextKey);
+        } catch {
+          // ignore storage errors
+        }
+        clearSessionSeen(nextKey);
+        evaluatedSessionRef.current = nextKey;
+        markSessionSeen(nextKey);
+        setCurrentStep(0);
+        setInternalOpen(true);
+        buildTourSteps();
+      }, 120);
     };
 
     (window as unknown as { restartEcoScrapTour?: () => void }).restartEcoScrapTour = () => {
-      startAfterRoleSelect();
+      clearSessionSeen();
+      evaluatedSessionRef.current = null;
+      evaluateDemoTour();
     };
 
     window.addEventListener('ecoscrap:pause-tour', pauseForMenu);
@@ -426,7 +507,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
-    const intervalId = window.setInterval(evaluateDemoTour, 900);
+    const intervalId = window.setInterval(evaluateDemoTour, 1200);
     evaluateDemoTour();
 
     return () => {
@@ -499,7 +580,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   }, [isVisible, steps, currentStep]);
 
   const finishTour = () => {
-    dismissedSessionRef.current = getDemoSessionKey();
+    markSessionSeen(getDemoSessionKey());
     setInternalOpen(false);
     setCurrentStep(0);
     if (onClose) onClose();
@@ -527,10 +608,8 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
 
   return (
     <div className="fixed inset-x-0 bottom-0 top-16 z-[9995] overflow-hidden pointer-events-none">
-      {/* Clickable transparent dismiss layer behind spotlight */}
       <div className="absolute inset-0 pointer-events-auto" onClick={finishTour} />
 
-      {/* Crystal-clear spotlight cutout using box-shadow (zero blur over highlighted section) */}
       {liveRect ? (
         <div
           style={{
@@ -552,7 +631,6 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
         />
       )}
 
-      {/* Pointing Mascot + SpendWise-Style Floating Guide Card */}
       <div
         style={{
           position: 'fixed',
@@ -565,7 +643,6 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
         <PointingRobotCharacter pointLeft={active.placement === 'right'} />
 
         <div className="w-[315px] sm:w-[345px] rounded-2xl bg-[#07131D]/95 border-2 border-cyan-400/80 shadow-[0_0_32px_rgba(34,211,238,0.28),0_20px_50px_rgba(0,0,0,0.85)] p-5 text-slate-100">
-          {/* Header Row: ECOSCRAP GUIDE • X / Y + Skip Tour */}
           <div className="flex items-center justify-between gap-2 mb-2">
             <span className="text-[11px] font-mono uppercase tracking-wider text-cyan-400 font-bold">
               ECOSCRAP GUIDE &bull; {Math.min(currentStep + 1, safeSteps.length)} / {safeSteps.length}
@@ -583,7 +660,6 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
           <h3 className="text-base font-extrabold text-white mb-1.5">{active.title}</h3>
           <p className="text-xs leading-relaxed text-slate-300 mb-4">{active.description}</p>
 
-          {/* Bottom Row: Step Pills on Left + Back / Next Buttons on Right */}
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 flex-wrap">
               {safeSteps.map((s, i) => (
