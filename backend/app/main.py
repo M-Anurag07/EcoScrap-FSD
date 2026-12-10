@@ -5,10 +5,6 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../.
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-
 from backend.app.api import (
     admin,
     ai,
@@ -27,6 +23,10 @@ from backend.app.api import (
 from backend.app.core.config import settings
 from backend.app.core.database import Base, SessionLocal, engine
 from backend.app.models.models import MaterialCategory
+from backend.app.routers import vision
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 
 @asynccontextmanager
@@ -78,6 +78,7 @@ app.include_router(ai.router, prefix="/api/ai", tags=["AI Intelligence"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"])
 app.include_router(admin.router, prefix="/api/admin", tags=["Administration"])
 app.include_router(safety.router, prefix="/api/safety", tags=["Safety"])
+app.include_router(vision.router, prefix="/api", tags=["Vision AI"])
 
 
 @app.get("/")
