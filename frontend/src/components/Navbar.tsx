@@ -81,6 +81,17 @@ export const Navbar: React.FC = () => {
     return '/collector';
   };
 
+  const handleDemoToggle = () => {
+    setDemoMenuOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        window.dispatchEvent(new Event('ecoscrap:pause-tour'));
+      }
+      return next;
+    });
+    setAccountMenuOpen(false);
+  };
+
   const handleDemoRoleSelect = async (
     role: 'collector' | 'recycler' | 'admin',
     path: string
@@ -89,10 +100,13 @@ export const Navbar: React.FC = () => {
     setAccountMenuOpen(false);
     await quickDemoLogin(role);
     navigate(path);
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('ecoscrap:start-demo-tour', { detail: { role } }));
+    }, 300);
   };
 
   return (
-    <nav className="sticky top-0 z-40 bg-[#0D1522]/95 backdrop-blur-md border-b border-sky-400/20 shadow-lg shadow-black/30 transition-colors">
+    <nav className="sticky top-0 z-[10010] bg-[#0D1522]/95 backdrop-blur-md border-b border-sky-400/20 shadow-lg shadow-black/30 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo */}
@@ -191,14 +205,11 @@ export const Navbar: React.FC = () => {
             </div>
 
             {/* Click-to-Toggle Demo Role Switcher */}
-            <div ref={demoRef} className="relative">
+            <div ref={demoRef} className="relative" data-ecoscrap-demo-switcher="true">
               <button
                 type="button"
                 aria-expanded={demoMenuOpen}
-                onClick={() => {
-                  setDemoMenuOpen((prev) => !prev);
-                  setAccountMenuOpen(false);
-                }}
+                onClick={handleDemoToggle}
                 className="text-xs px-2.5 py-1.5 rounded-xl border border-amber-400/30 bg-slate-900/70 text-amber-200 hover:bg-amber-500/15 flex items-center gap-1 font-semibold transition-colors cursor-pointer"
               >
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
@@ -207,7 +218,7 @@ export const Navbar: React.FC = () => {
               </button>
 
               {demoMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 bg-[#0F172A] rounded-2xl shadow-2xl border border-sky-400/30 py-1.5 z-50">
+                <div className="absolute right-0 mt-2 w-60 bg-[#0F172A] rounded-2xl shadow-2xl border border-sky-400/30 py-1.5 z-[10020]">
                   <div className="px-3 py-1.5 text-[10px] font-mono font-semibold text-sky-400 uppercase tracking-wider">
                     {t('nav_switch_account')}
                   </div>
@@ -266,7 +277,7 @@ export const Navbar: React.FC = () => {
                 </button>
 
                 {accountMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-56 bg-[#0F172A] border border-sky-400/30 rounded-2xl shadow-2xl py-1.5 z-50 text-xs text-slate-200">
+                  <div className="absolute right-0 mt-2 w-56 bg-[#0F172A] border border-sky-400/30 rounded-2xl shadow-2xl py-1.5 z-[10020] text-xs text-slate-200">
                     <Link
                       to={getDashboardPath()}
                       onClick={() => setAccountMenuOpen(false)}

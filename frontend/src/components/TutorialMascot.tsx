@@ -27,6 +27,16 @@ const SECTION_DESCRIPTIONS: Record<string, { title: string; description: string 
     description:
       'Your mission control center — track total scrap lots, estimated gross value, verified handovers, and live activity metrics at a glance.',
   },
+  '/recycler': {
+    title: 'Recycler Hub',
+    description:
+      'Review available e-waste lots, place bids, schedule pickups, and track verified recycling handovers.',
+  },
+  '/admin': {
+    title: 'Verifier & Compliance Console',
+    description:
+      'Audit platform activity, verify recyclers and handovers, and monitor CPCB compliance metrics.',
+  },
   '/create-lot': {
     title: 'AI Scrap Lot Creator',
     description:
@@ -123,7 +133,7 @@ function getDemoSessionKey(): string {
   } catch {
     // ignore JSON errors
   }
-  return 'demo:default';
+  return `demo:${window.location.pathname}`;
 }
 
 function getDescriptionForItem(
@@ -242,6 +252,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   const [botPos, setBotPos] = useState<{ x: number; y: number }>({ x: 300, y: 150 });
   const rafRef = useRef<number | null>(null);
   const lastTriggeredSessionRef = useRef<string | null>(null);
+  const dismissedSessionRef = useRef<string | null>(null);
 
   const isVisible = ready && (controlledOpen !== undefined ? controlledOpen : internalOpen);
 
@@ -250,13 +261,13 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
 
     const candidates = Array.from(
       document.querySelectorAll<HTMLElement>(
-        'aside a, aside button, nav a, nav button, [class*="sidebar"] a, [class*="sidebar"] button'
+        'aside a, aside button, [class*="sidebar"] a, [class*="sidebar"] button'
       )
     ).filter((el) => {
       const rect = el.getBoundingClientRect();
       const text = (el.innerText || '').trim().toLowerCase();
       if (!text || text.includes('sign out') || text.includes('switch account')) return false;
-      return rect.width > 36 && rect.height >= 20 && rect.left < 340 && rect.top >= 45;
+      return rect.width > 36 && rect.height >= 20 && rect.left < 340 && rect.top >= 64;
     });
 
     const seenKeys = new Set<string>();
@@ -326,6 +337,8 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
     }
 
     const sessionKey = getDemoSessionKey();
+    if (dismissedSessionRef.current === sessionKey) return;
+
     if (lastTriggeredSessionRef.current !== sessionKey) {
       lastTriggeredSessionRef.current = sessionKey;
       setCurrentStep(0);
@@ -335,27 +348,26 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   }, [ready, demoOnly, buildTourSteps]);
 
   useEffect(() => {
-    (window as unknown as { restartEcoScrapTour?: () => void }).restartEcoScrapTour = () => {
+    const pauseForMenu = () => {
+      dismissedSessionRef.current = getDemoSessionKey();
+      setInternalOpen(false);
+    };
+
+    const startAfterRoleSelect = () => {
       localStorage.setItem('ecoscrap_is_demo', 'true');
+      dismissedSessionRef.current = null;
       lastTriggeredSessionRef.current = null;
       setCurrentStep(0);
       setInternalOpen(true);
       buildTourSteps();
     };
 
-    const handleClickCapture = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      const clickedText = (target?.closest('button, a')?.textContent || '').toLowerCase();
-      if (
-        clickedText.includes('demo') ||
-        clickedText.includes('ramesh') ||
-        clickedText.includes('ecogreen')
-      ) {
-        localStorage.setItem('ecoscrap_is_demo', 'true');
-        lastTriggeredSessionRef.current = null;
-        window.setTimeout(evaluateDemoTour, 250);
-      }
+    (window as unknown as { restartEcoScrapTour?: () => void }).restartEcoScrapTour = () => {
+      startAfterRoleSelect();
     };
+
+    window.addEventListener('ecoscrap:pause-tour', pauseForMenu);
+    window.addEventListener('ecoscrap:start-demo-tour', startAfterRoleSelect);
 
     const origPushState = window.history.pushState.bind(window.history);
     const origReplaceState = window.history.replaceState.bind(window.history);
@@ -369,17 +381,17 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
       window.setTimeout(evaluateDemoTour, 150);
     };
 
-    document.addEventListener('click', handleClickCapture, true);
     const observer = new MutationObserver(() => {
       evaluateDemoTour();
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
-    const intervalId = window.setInterval(evaluateDemoTour, 700);
+    const intervalId = window.setInterval(evaluateDemoTour, 900);
     evaluateDemoTour();
 
     return () => {
-      document.removeEventListener('click', handleClickCapture, true);
+      window.removeEventListener('ecoscrap:pause-tour', pauseForMenu);
+      window.removeEventListener('ecoscrap:start-demo-tour', startAfterRoleSelect);
       window.history.pushState = origPushState;
       window.history.replaceState = origReplaceState;
       observer.disconnect();
@@ -430,6 +442,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   }, [isVisible, steps, currentStep]);
 
   const finishTour = () => {
+    dismissedSessionRef.current = getDemoSessionKey();
     setInternalOpen(false);
     setCurrentStep(0);
     if (onClose) onClose();
@@ -455,7 +468,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   const rect = active.targetRect;
 
   return (
-    <div className="fixed inset-0 z-[9995] pointer-events-none">
+    <div className="fixed inset-x-0 bottom-0 top-16 z-[9995] pointer-events-none">
       <div
         className="absolute inset-0 bg-slate-950/55 backdrop-blur-[1px] pointer-events-auto"
         onClick={finishTour}
