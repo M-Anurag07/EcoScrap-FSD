@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { ArrowRight, ArrowLeft, CheckCircle2 } from 'lucide-react';
 
 interface TourStep {
