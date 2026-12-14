@@ -1,232 +1,227 @@
-import * as tf from '@tensorflow/tfjs';
-import * as mobilenet from '@tensorflow-models/mobilenet';
+export type EcoScrapCategoryId =
+  | "smartphones"
+  | "laptops"
+  | "cables"
+  | "circuit-boards"
+  | "appliances"
+  | "batteries";
 
-export type EwasteCategoryId =
-  | 'smartphones'
-  | 'laptops'
-  | 'cables'
-  | 'circuit-boards'
-  | 'appliances'
-  | 'batteries';
-
-export interface ClassificationOutcome {
-  ok: boolean;
-  categoryId?: EwasteCategoryId;
-  detectedObjectName?: string;
-  confidence?: number;
-  estimatedWeightKg?: number;
-  ratePerKg?: number;
-  estimatedPriceInr?: number;
-  topPredictions: Array<{ label: string; confidence: number }>;
-  errorTitle?: string;
-  errorMessage?: string;
-}
-
-interface BackendVisionResult {
-  is_ewaste: boolean;
-  category_id: EwasteCategoryId;
-  detected_item: string;
+export interface VisionClassificationResult {
+  isEwaste: boolean;
+  categoryId: EcoScrapCategoryId;
+  detectedItem: string;
   confidence: number;
-  estimated_weight_kg: number;
-  rate_per_kg: number;
-  rejection_reason?: string | null;
+  estimatedWeightKg: number;
+  ratePerKg: number;
+  estimatedPriceInr: number;
+  source: "gemini-backend" | "mobilenet-fallback";
+  rejectionReason?: string | null;
+  topPredictions?: Array<{ label: string; probability: number }>;
 }
 
-const API_BASE_URL = (
-  import.meta.env.VITE_API_BASE_URL || 'https://ecoscrap-fsd.onrender.com/api'
-).replace(/\/$/, '');
+export const CATEGORY_BENCHMARK_RATES_INR: Record<EcoScrapCategoryId, number> = {
+  "circuit-boards": 340,
+  cables: 340,
+  laptops: 280,
+  smartphones: 190,
+  batteries: 150,
+  appliances: 115,
+};
 
-let modelPromise: Promise<mobilenet.MobileNet> | null = null;
-
-export async function getEwasteVisionModel(): Promise<mobilenet.MobileNet> {
-  if (!modelPromise) {
-    modelPromise = (async () => {
-      await tf.ready();
-      try {
-        return await mobilenet.load({
-          version: 2,
-          alpha: 1.0,
-          modelUrl: '/models/mobilenet/model.json',
-          inputRange: [0, 1],
-        });
-      } catch {
-        return await mobilenet.load({ version: 2, alpha: 1.0 });
-      }
-    })().catch((err) => {
-      modelPromise = null;
-      throw err;
-    });
+export function resolveDisplayMaterialTitle(
+  categoryId: EcoScrapCategoryId,
+  detectedItem?: string,
+  fallbackCategoryLabel?: string
+): string {
+  const normalized = (detectedItem || "").toLowerCase();
+  if (
+    normalized.includes("ram") ||
+    normalized.includes("dimm") ||
+    normalized.includes("memory module")
+  ) {
+    return "RAM Sticks / Memory Modules";
   }
-  return modelPromise;
+  if (normalized.includes("hdd") || normalized.includes("hard disk")) {
+    return "Hard Disk Drive (HDD) Scrap";
+  }
+  if (normalized.includes("router") || normalized.includes("modem")) {
+    return "Wi-Fi Router / Networking Hardware";
+  }
+  if (normalized.includes("tablet") || normalized.includes("ipad")) {
+    return "Tablet / Slate Device";
+  }
+  if (detectedItem && detectedItem.trim().length > 0) {
+    return detectedItem.trim();
+  }
+  return fallbackCategoryLabel || "Printed Circuit Boards (PCBs)";
 }
 
-async function imageUrlToJpegBlob(imageSrc: string): Promise<Blob> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const maxDim = 1024;
-      let width = img.naturalWidth || img.width;
-      let height = img.naturalHeight || img.height;
-      if (width > maxDim || height > maxDim) {
-        const scale = maxDim / Math.max(width, height);
-        width = Math.round(width * scale);
-        height = Math.round(height * scale);
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error('Canvas 2D context unavailable'));
-        return;
-      }
-      ctx.drawImage(img, 0, 0, width, height);
-      canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error('Failed to encode JPEG blob'));
-        },
-        'image/jpeg',
-        0.85
-      );
-    };
-    img.onerror = () => reject(new Error('Unable to decode image'));
-    img.src = imageSrc;
-  });
+function getApiBaseUrl(): string {
+  const rawBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+    "https://ecoscrap-fsd.onrender.com/api";
+  return rawBase.replace(/\/+\$/, "");
 }
 
-async function classifyViaBackendVision(imageSrc: string): Promise<ClassificationOutcome> {
-  const blob = await imageUrlToJpegBlob(imageSrc);
-  const formData = new FormData();
-  formData.append('file', blob, 'scrap.jpg');
-
-  const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 25000);
-
-  try {
-    const res = await fetch(`${API_BASE_URL}/vision/classify`, {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
-      throw new Error(`Vision API HTTP ${res.status}`);
-    }
-
-    const data: BackendVisionResult = await res.json();
-    const confidence = Number((data.confidence || 0).toFixed(1));
-
-    if (!data.is_ewaste) {
-      return {
-        ok: false,
-        topPredictions: [{ label: data.detected_item || 'Non-E-Waste', confidence }],
-        errorTitle: 'Non-E-Waste Image Detected',
-        errorMessage:
-          data.rejection_reason ||
-          `Detected "${data.detected_item}", which is not a valid electronic or electrical scrap item.`,
-      };
-    }
-
-    const weight = Number(data.estimated_weight_kg) || 1.0;
-    const rate = Number(data.rate_per_kg) || 190;
-
+function mapLabelToCategory(label: string): {
+  categoryId: EcoScrapCategoryId;
+  detectedItem: string;
+} {
+  const lower = label.toLowerCase();
+  if (lower.includes("ram") || lower.includes("memory") || lower.includes("dimm")) {
     return {
-      ok: true,
-      categoryId: data.category_id,
-      detectedObjectName: data.detected_item,
-      confidence,
-      estimatedWeightKg: weight,
-      ratePerKg: rate,
-      estimatedPriceInr: Math.round(weight * rate),
-      topPredictions: [{ label: data.detected_item, confidence }],
+      categoryId: "circuit-boards",
+      detectedItem: "RAM Sticks / Memory Modules",
     };
-  } finally {
-    window.clearTimeout(timeoutId);
   }
-}
-
-async function classifyOfflineFallback(imageSrc: string): Promise<ClassificationOutcome> {
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const el = new Image();
-    el.crossOrigin = 'anonymous';
-    el.onload = () => resolve(el);
-    el.onerror = () => reject(new Error('Could not decode uploaded image'));
-    el.src = imageSrc;
-  });
-
-  const canvas = document.createElement('canvas');
-  canvas.width = 224;
-  canvas.height = 224;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas unavailable');
-  ctx.drawImage(img, 0, 0, 224, 224);
-
-  const model = await getEwasteVisionModel();
-  const predictions = await model.classify(canvas, 4);
-  const topPredictions = predictions.map((p) => ({
-    label: p.className.split(',')[0].trim(),
-    confidence: Number((p.probability * 100).toFixed(1)),
-  }));
-
-  const combined = predictions.map((p) => p.className.toLowerCase()).join(' ');
-
-  if (combined.includes('web site') || combined.includes('hamster') || combined.includes('dog') || combined.includes('cat')) {
+  if (lower.includes("hard disc") || lower.includes("hard disk") || lower.includes("ssd")) {
     return {
-      ok: false,
-      topPredictions,
-      errorTitle: 'Non-E-Waste Image Detected',
-      errorMessage: 'This appears to be a screenshot or non-electronic image. Please upload an actual e-waste photograph.',
+      categoryId: "circuit-boards",
+      detectedItem: "Hard Disk Drive (HDD) Scrap",
     };
   }
-
-  let categoryId: EwasteCategoryId = 'circuit-boards';
-  let label = 'Electronic Scrap Batch (Offline Estimate)';
-  let rate = 280;
-  let weight = 1.5;
-
-  if (combined.includes('router') || combined.includes('modem') || combined.includes('radio')) {
-    categoryId = 'smartphones';
-    label = 'Wi-Fi Router / Networking Device';
-    rate = 190;
-    weight = 0.6;
-  } else if (combined.includes('ipad') || combined.includes('tablet') || combined.includes('phone')) {
-    categoryId = 'smartphones';
-    label = 'Tablet / Mobile Device';
-    rate = 190;
-    weight = 0.45;
-  } else if (combined.includes('laptop') || combined.includes('disk') || combined.includes('usb') || combined.includes('keyboard')) {
-    categoryId = 'laptops';
-    label = 'Computer / Storage Hardware';
-    rate = 280;
-    weight = 1.2;
-  } else if (combined.includes('cable') || combined.includes('wire') || combined.includes('switch')) {
-    categoryId = 'cables';
-    label = 'Cables & Wiring Scrap';
-    rate = 340;
-    weight = 1.0;
+  if (lower.includes("board") || lower.includes("chip") || lower.includes("oscilloscope")) {
+    return {
+      categoryId: "circuit-boards",
+      detectedItem: "Printed Circuit Boards (PCBs)",
+    };
   }
-
+  if (lower.includes("router") || lower.includes("modem") || lower.includes("cellular")) {
+    return {
+      categoryId: "smartphones",
+      detectedItem: "Wi-Fi Router / Mobile Hardware",
+    };
+  }
+  if (lower.includes("laptop") || lower.includes("notebook") || lower.includes("keyboard")) {
+    return {
+      categoryId: "laptops",
+      detectedItem: "Laptop / Computing Hardware",
+    };
+  }
+  if (lower.includes("cable") || lower.includes("cord") || lower.includes("plug")) {
+    return {
+      categoryId: "cables",
+      detectedItem: "Copper Cables & Harnesses",
+    };
+  }
+  if (lower.includes("battery")) {
+    return {
+      categoryId: "batteries",
+      detectedItem: "Battery Pack Scrap",
+    };
+  }
   return {
-    ok: true,
-    categoryId,
-    detectedObjectName: label,
-    confidence: topPredictions[0]?.confidence ?? 70,
-    estimatedWeightKg: weight,
-    ratePerKg: rate,
-    estimatedPriceInr: Math.round(weight * rate),
-    topPredictions,
+    categoryId: "appliances",
+    detectedItem: "Electronic Appliance Scrap",
   };
 }
 
-export async function classifyEwasteImage(imageSrc: string): Promise<ClassificationOutcome> {
-  if (navigator.onLine) {
+async function classifyOfflineFallback(file: File): Promise<VisionClassificationResult> {
+  const predictions: Array<{ label: string; probability: number }> = [];
+
+  try {
+    const tf = await import("@tensorflow/tfjs");
+    const mobilenet = await import("@tensorflow-models/mobilenet");
+    await tf.ready();
+    const model = await mobilenet.load({ version: 2, alpha: 1.0 });
+
+    const img = document.createElement("img");
+    const objectUrl = URL.createObjectURL(file);
     try {
-      return await classifyViaBackendVision(imageSrc);
-    } catch (err) {
-      console.warn('Backend multimodal vision unavailable, using offline fallback:', err);
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Failed to decode uploaded image."));
+        img.src = objectUrl;
+      });
+      const rawPreds = await model.classify(img, 4);
+      for (const p of rawPreds) {
+        predictions.push({
+          label: p.className,
+          probability: Number((p.probability * 100).toFixed(1)),
+        });
+      }
+    } finally {
+      URL.revokeObjectURL(objectUrl);
     }
+  } catch {
+    // Keep empty predictions when offline model cannot load
   }
-  return classifyOfflineFallback(imageSrc);
+
+  const topLabel = predictions[0]?.label || "Electronic Scrap";
+  const mapped = mapLabelToCategory(topLabel);
+  const ratePerKg = CATEGORY_BENCHMARK_RATES_INR[mapped.categoryId];
+  const isScreenshotLike =
+    /screenshot|meme|cartoon|comic|text/i.test(file.name) && predictions.length === 0;
+
+  return {
+    isEwaste: !isScreenshotLike,
+    categoryId: mapped.categoryId,
+    detectedItem: mapped.detectedItem,
+    confidence: predictions[0]?.probability ?? 65,
+    estimatedWeightKg: isScreenshotLike ? 0 : 0.5,
+    ratePerKg,
+    estimatedPriceInr: isScreenshotLike ? 0 : Number((0.5 * ratePerKg).toFixed(2)),
+    source: "mobilenet-fallback",
+    rejectionReason: isScreenshotLike
+      ? "This appears to be a screenshot or non-electronic image. Please upload an actual e-waste photograph."
+      : null,
+    topPredictions: predictions,
+  };
+}
+
+export async function classifyEwasteImage(file: File): Promise<VisionClassificationResult> {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const endpoint = `${getApiBaseUrl()}/vision/classify`;
+
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`Vision API HTTP ${response.status}: ${errorText}`);
+    }
+
+    const data = (await response.json()) as {
+      is_ewaste: boolean;
+      category_id: EcoScrapCategoryId;
+      detected_item: string;
+      confidence: number;
+      estimated_weight_kg: number;
+      rate_per_kg: number;
+      rejection_reason?: string | null;
+    };
+
+    const categoryId = data.category_id || "circuit-boards";
+    const ratePerKg =
+      typeof data.rate_per_kg === "number" && data.rate_per_kg > 0
+        ? data.rate_per_kg
+        : CATEGORY_BENCHMARK_RATES_INR[categoryId];
+    const estimatedWeightKg =
+      typeof data.estimated_weight_kg === "number" && data.estimated_weight_kg > 0
+        ? data.estimated_weight_kg
+        : 0.5;
+    const detectedItem = resolveDisplayMaterialTitle(categoryId, data.detected_item);
+
+    return {
+      isEwaste: Boolean(data.is_ewaste),
+      categoryId,
+      detectedItem,
+      confidence: Number(data.confidence ?? 90),
+      estimatedWeightKg,
+      ratePerKg,
+      estimatedPriceInr: data.is_ewaste
+        ? Number((estimatedWeightKg * ratePerKg).toFixed(2))
+        : 0,
+      source: "gemini-backend",
+      rejectionReason: data.rejection_reason ?? null,
+    };
+  } catch (err) {
+    console.warn("Backend multimodal vision unavailable, using offline fallback:", err);
+    return classifyOfflineFallback(file);
+  }
 }

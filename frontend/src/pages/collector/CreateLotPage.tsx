@@ -1,668 +1,479 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { api } from '../../services/api';
-import { PriceRecord } from '../../types';
+import React, { useMemo, useRef, useState } from "react";
 import {
+  CATEGORY_BENCHMARK_RATES_INR,
   classifyEwasteImage,
-  getEwasteVisionModel,
-  ClassificationOutcome,
-  EwasteCategoryId,
-} from '../../utils/ewasteClassifier';
-import {
-  Camera,
-  Sparkles,
-  Scale,
-  AlertTriangle,
-  CheckCircle2,
-  ArrowRight,
-  Info,
-  WifiOff,
-  Save,
-  XCircle,
-  IndianRupee,
-} from 'lucide-react';
+  EcoScrapCategoryId,
+  resolveDisplayMaterialTitle,
+  VisionClassificationResult,
+} from "../../utils/ewasteClassifier";
 
-const FALLBACK_CATEGORY_RATES: Array<{ keywords: string[]; rate: number }> = [
-  { keywords: ['pcb', 'printed circuit', 'circuit board', 'motherboard'], rate: 340 },
-  { keywords: ['copper', 'cable', 'wire', 'harness', 'cord'], rate: 340 },
-  { keywords: ['lithium', 'battery', 'batteries', 'cell'], rate: 150 },
-  { keywords: ['laptop', 'notebook', 'computer', 'server', 'hard disk', 'storage'], rate: 280 },
-  { keywords: ['monitor', 'screen', 'lcd', 'led', 'tv', 'television'], rate: 95 },
-  {
-    keywords: ['smartphone', 'mobile', 'phone', 'tablet', 'ipad', 'router', 'modem', 'wireless', 'network'],
-    rate: 190,
-  },
-  { keywords: ['motor', 'transformer', 'appliance', 'appliances', 'fan', 'iron', 'toaster'], rate: 115 },
-];
+type ConditionKey = "fair" | "good" | "excellent";
 
-function getFallbackRate(categoryName?: string): number {
-  if (!categoryName) return 160;
-  const lower = categoryName.toLowerCase();
-  for (const entry of FALLBACK_CATEGORY_RATES) {
-    if (entry.keywords.some((kw) => lower.includes(kw))) {
-      return entry.rate;
-    }
-  }
-  return 160;
+interface CategoryOption {
+  id: EcoScrapCategoryId;
+  label: string;
+  baseRate: number;
 }
 
-function getRecordPrice(record?: PriceRecord, overrideRate?: number): number {
-  if (overrideRate && overrideRate > 0) return overrideRate;
-  if (!record) return 160;
-
-  const r = record as unknown as Record<string, unknown>;
-  const candidates = [
-    r.benchmark_price,
-    r.base_reference_price,
-    r.reference_price,
-    r.price_per_kg,
-    r.rate_per_kg,
-    r.ratePerKg,
-    r.price_kg,
-    r.base_rate_per_kg,
-    r.current_price,
-    r.rate,
-    r.price,
-  ];
-
-  for (const val of candidates) {
-    if (val !== undefined && val !== null && val !== '') {
-      const num = Number(val);
-      if (!Number.isNaN(num) && num > 0) {
-        return num;
-      }
-    }
-  }
-
-  return getFallbackRate(record.category_name);
-}
-
-const DEFAULT_FALLBACK_PRICES: PriceRecord[] = [
-  {
-    category_id: 1,
-    category_name: 'Smartphones, Tablets & Routers',
-    benchmark_price: 190,
-  } as unknown as PriceRecord,
-  {
-    category_id: 2,
-    category_name: 'Laptops, Storage & IT Hardware',
-    benchmark_price: 280,
-  } as unknown as PriceRecord,
-  {
-    category_id: 3,
-    category_name: 'Motherboards & Printed Circuit Boards (PCBs)',
-    benchmark_price: 340,
-  } as unknown as PriceRecord,
-  {
-    category_id: 4,
-    category_name: 'Copper Cables, Wires & Adapters',
-    benchmark_price: 340,
-  } as unknown as PriceRecord,
-  {
-    category_id: 5,
-    category_name: 'Lithium & E-Waste Batteries',
-    benchmark_price: 150,
-  } as unknown as PriceRecord,
-  {
-    category_id: 6,
-    category_name: 'Electrical Appliances & Display Panels',
-    benchmark_price: 115,
-  } as unknown as PriceRecord,
+const CATEGORY_OPTIONS: CategoryOption[] = [
+  { id: "circuit-boards", label: "Printed Circuit Boards (PCBs)", baseRate: 340 },
+  { id: "cables", label: "Copper Cables & Harnesses", baseRate: 340 },
+  { id: "laptops", label: "Laptops & Computing Hardware", baseRate: 280 },
+  { id: "smartphones", label: "Smartphones, Routers & Tablets", baseRate: 190 },
+  { id: "batteries", label: "Battery Packs & Cells", baseRate: 150 },
+  { id: "appliances", label: "Small Appliances & Motors", baseRate: 115 },
 ];
 
-const CATEGORY_MAP: Record<EwasteCategoryId, { matchTerms: string[]; safety: string[] }> = {
-  smartphones: {
-    matchTerms: [
-      'smartphone',
-      'mobile',
-      'phone',
-      'tablet',
-      'ipad',
-      'router',
-      'modem',
-      'wireless',
-      'network',
-      'other electronic',
-    ],
-    safety: [
-      'Perform a factory reset and wipe personal data, SIM/SD cards, or router settings before handover.',
-      'Do not puncture or bend batteries; keep away from direct heat or moisture.',
-    ],
-  },
-  laptops: {
-    matchTerms: [
-      'laptop',
-      'notebook',
-      'computer',
-      'storage',
-      'hard disk',
-      'monitor',
-      'screen',
-      'it hardware',
-    ],
-    safety: [
-      'Wipe or remove internal storage drives before recycling.',
-      'Handle LCD/CRT displays carefully to prevent glass or hazardous backlight breakage.',
-    ],
-  },
-  cables: {
-    matchTerms: ['copper', 'cable', 'wire', 'adapter', 'cord'],
-    safety: [
-      'NEVER burn PVC insulation openly — illegal under Indian E-Waste Rules 2022.',
-      'Wear cut-resistant gloves when bundling sharp copper wire or connector ends.',
-    ],
-  },
-  'circuit-boards': {
-    matchTerms: ['motherboard', 'pcb', 'printed circuit', 'circuit', 'board'],
-    safety: [
-      'Wear nitrile gloves and dust masks; avoid dry grinding or open acid leaching.',
-      'Keep boards dry and separated from loose metal shards to prevent short circuits.',
-    ],
-  },
-  appliances: {
-    matchTerms: ['appliance', 'appliances', 'motor', 'display', 'fan', 'iron', 'toaster'],
-    safety: [
-      'Discharge capacitors and drain any fluids before dismantling.',
-      'Wear heavy protective gloves when lifting appliance or motor assemblies.',
-    ],
-  },
-  batteries: {
-    matchTerms: ['battery', 'batteries', 'lithium'],
-    safety: [
-      'CRITICAL: Tape exposed terminals with insulating tape; never crush or puncture.',
-      'Store in dry, fire-retardant sand containers away from sunlight.',
-    ],
-  },
+const CONDITION_MULTIPLIERS: Record<ConditionKey, { label: string; factor: number }> = {
+  fair: { label: "Fair (Average Scrap Condition)", factor: 1.0 },
+  good: { label: "Good (Sorted / Clean Hardware)", factor: 1.12 },
+  excellent: { label: "Excellent (High-Grade / Intact)", factor: 1.25 },
 };
 
+function getApiBaseUrl(): string {
+  const rawBase =
+    (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+    "https://ecoscrap-fsd.onrender.com/api";
+  return rawBase.replace(/\/+$/, "");
+}
+
 export const CreateLotPage: React.FC = () => {
-  const navigate = useNavigate();
-  const [prices, setPrices] = useState<PriceRecord[]>(DEFAULT_FALLBACK_PRICES);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<number>(1);
-  const [weightKg, setWeightKg] = useState<string>('10');
-  const [condition, setCondition] = useState<string>('Fair (Average Scrap Condition)');
-  const [description, setDescription] = useState<string>('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [modelReady, setModelReady] = useState(false);
-  const [scanOutcome, setScanOutcome] = useState<ClassificationOutcome | null>(null);
-  const [aiSuggestedRate, setAiSuggestedRate] = useState<number | undefined>(undefined);
+  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [classification, setClassification] = useState<VisionClassificationResult | null>(null);
 
-  const [submitting, setSubmitting] = useState(false);
-  const [offlineSaved, setOfflineSaved] = useState(false);
+  const [categoryId, setCategoryId] = useState<EcoScrapCategoryId>("circuit-boards");
+  const [detectedItemLabel, setDetectedItemLabel] = useState<string>("");
+  const [weightKg, setWeightKg] = useState<number>(0);
+  const [condition, setCondition] = useState<ConditionKey>("fair");
+  const [ratePerKg, setRatePerKg] = useState<number>(0);
+  const [notes, setNotes] = useState<string>("");
 
-  useEffect(() => {
-    getEwasteVisionModel()
-      .then(() => setModelReady(true))
-      .catch(() => setModelReady(false));
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-    api
-      .getPrices()
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          const hasAnyPositivePrice = data.some((item) => getRecordPrice(item) > 0);
-          if (hasAnyPositivePrice) {
-            setPrices(data);
-            setSelectedCategoryId(data[0].category_id);
-          }
-        }
-      })
-      .catch(() => {
-        // Keep DEFAULT_FALLBACK_PRICES when API is sleeping or unreachable
-      });
-  }, []);
+  const selectedCategoryOption = useMemo(
+    () => CATEGORY_OPTIONS.find((opt) => opt.id === categoryId) ?? CATEGORY_OPTIONS[0],
+    [categoryId]
+  );
 
-  const selectedCategory = prices.find((p) => p.category_id === selectedCategoryId) || prices[0];
-  const baseRate = getRecordPrice(selectedCategory, aiSuggestedRate);
-  const numWeight = parseFloat(weightKg) || 0;
-  const estimatedValue = Math.round(baseRate * numWeight * 100) / 100;
-  const spreadMin = Math.round(estimatedValue * 0.92 * 100) / 100;
-  const spreadMax = Math.round(estimatedValue * 1.08 * 100) / 100;
+  const effectiveRatePerKg = useMemo(() => {
+    if (!previewUrl) return 0;
+    if (ratePerKg > 0) return ratePerKg;
+    return CATEGORY_BENCHMARK_RATES_INR[categoryId] ?? selectedCategoryOption.baseRate;
+  }, [previewUrl, ratePerKg, categoryId, selectedCategoryOption.baseRate]);
 
-  const isInvalidNonEwaste = scanOutcome !== null && !scanOutcome.ok;
+  const conditionFactor = CONDITION_MULTIPLIERS[condition].factor;
 
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const estimatedValueInr = useMemo(() => {
+    if (!previewUrl || weightKg <= 0 || effectiveRatePerKg <= 0) return 0;
+    return Number((weightKg * effectiveRatePerKg * conditionFactor).toFixed(2));
+  }, [previewUrl, weightKg, effectiveRatePerKg, conditionFactor]);
+
+  const indicativeLowInr = Number((estimatedValueInr * 0.92).toFixed(2));
+  const indicativeHighInr = Number((estimatedValueInr * 1.08).toFixed(2));
+
+  const displayMaterialTitle = useMemo(
+    () =>
+      resolveDisplayMaterialTitle(
+        categoryId,
+        detectedItemLabel || classification?.detectedItem,
+        selectedCategoryOption.label
+      ),
+    [categoryId, detectedItemLabel, classification?.detectedItem, selectedCategoryOption.label]
+  );
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
 
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    setAiLoading(true);
-    setScanOutcome(null);
-    setAiSuggestedRate(undefined);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    const objectUrl = URL.createObjectURL(file);
+
+    setPreviewUrl(objectUrl);
+    setStatusMessage(null);
+    setErrorMessage(null);
+    setIsAnalyzing(true);
 
     try {
-      const outcome = await classifyEwasteImage(url);
-      setScanOutcome(outcome);
-      setModelReady(true);
+      const result: VisionClassificationResult = await classifyEwasteImage(file);
+      setClassification(result);
+      setCategoryId(result.categoryId);
+      setDetectedItemLabel(result.detectedItem);
+      setRatePerKg(result.ratePerKg);
 
-      if (outcome.ok && outcome.categoryId) {
-        const mapping = CATEGORY_MAP[outcome.categoryId];
-        if (mapping && prices.length > 0) {
-          const matched = prices.find((p) =>
-            mapping.matchTerms.some((term) => p.category_name.toLowerCase().includes(term))
-          );
-          if (matched) {
-            setSelectedCategoryId(matched.category_id);
-          }
-        }
+      if (result.isEwaste && result.estimatedWeightKg > 0) {
+        setWeightKg(result.estimatedWeightKg);
+      } else {
+        setWeightKg(0);
+      }
 
-        if (outcome.ratePerKg && outcome.ratePerKg > 0) {
-          setAiSuggestedRate(outcome.ratePerKg);
-        }
+      const sourceLabel =
+        result.source === "gemini-backend"
+          ? "Gemini multimodal vision"
+          : "on-device MobileNet v2 vision";
 
-        if (outcome.estimatedWeightKg && outcome.estimatedWeightKg > 0) {
-          setWeightKg(String(outcome.estimatedWeightKg));
-        }
-
-        const priceNote = outcome.estimatedPriceInr
-          ? ` Est. lot value: ₹${outcome.estimatedPriceInr} (@ ₹${outcome.ratePerKg ?? baseRate}/kg).`
-          : '';
-
-        setDescription(
-          `Detected ${outcome.detectedObjectName} (${outcome.confidence}% neural confidence) via on-device MobileNet v2 vision.${priceNote}`
+      if (result.isEwaste) {
+        const computedEst = Number(
+          (
+            (result.estimatedWeightKg > 0 ? result.estimatedWeightKg : 0) *
+            result.ratePerKg *
+            conditionFactor
+          ).toFixed(2)
+        );
+        setNotes((prev) =>
+          prev.trim().length > 0
+            ? prev
+            : `Detected ${result.detectedItem} (${result.confidence}% confidence) via ${sourceLabel}. Est. lot value: ₹${computedEst} (@ ₹${result.ratePerKg}/kg).`
         );
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unable to analyze image.';
-      alert(`Vision analysis failed: ${msg}`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to classify uploaded image."
+      );
     } finally {
-      setAiLoading(false);
+      setIsAnalyzing(false);
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (numWeight <= 0) {
-      alert('Please enter a valid positive weight in kg.');
+  const handleClearPhoto = () => {
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+    setPreviewUrl(null);
+    setClassification(null);
+    setDetectedItemLabel("");
+    setWeightKg(0);
+    setRatePerKg(0);
+    setStatusMessage(null);
+    setErrorMessage(null);
+  };
+
+  const handleCategorySelect = (nextId: EcoScrapCategoryId) => {
+    setCategoryId(nextId);
+    const option = CATEGORY_OPTIONS.find((opt) => opt.id === nextId);
+    if (previewUrl) {
+      setRatePerKg(option?.baseRate ?? CATEGORY_BENCHMARK_RATES_INR[nextId]);
+    }
+    if (
+      detectedItemLabel &&
+      !detectedItemLabel.toLowerCase().includes("ram") &&
+      option
+    ) {
+      setDetectedItemLabel(option.label);
+    }
+  };
+
+  const buildLotPayload = (isDraft: boolean) => ({
+    category_id: categoryId,
+    category_label: displayMaterialTitle,
+    detected_item: displayMaterialTitle,
+    weight_kg: Number(weightKg.toFixed(3)),
+    condition,
+    rate_per_kg: effectiveRatePerKg,
+    estimated_value_inr: estimatedValueInr,
+    notes:
+      notes.trim() ||
+      (displayMaterialTitle
+        ? `Detected ${displayMaterialTitle} (${classification?.confidence ?? 90}% confidence).`
+        : ""),
+    status: isDraft ? "draft" : "available",
+    vision_source: classification?.source ?? "manual",
+  });
+
+  const handleSubmitLot = async (isDraft: boolean) => {
+    setErrorMessage(null);
+    setStatusMessage(null);
+
+    if (!isDraft && classification && !classification.isEwaste) {
+      setErrorMessage(
+        classification.rejectionReason ||
+          "Please upload a valid e-waste photograph before publishing."
+      );
       return;
     }
-    if (isInvalidNonEwaste) {
-      alert('Non-e-waste image detected. Please upload an electronic waste photo before saving.');
+
+    if (!isDraft && (!previewUrl || weightKg <= 0)) {
+      setErrorMessage("Upload an e-waste photo and enter a weight greater than 0 kg.");
       return;
     }
 
-    setSubmitting(true);
-
-    const payload = {
-      category_id: selectedCategory?.category_id ?? selectedCategoryId,
-      weight_kg: numWeight,
-      condition,
-      description:
-        description ||
-        `${selectedCategory?.category_name} batch collected at local scrap hub.`,
-      ai_classification: scanOutcome ? JSON.stringify(scanOutcome) : undefined,
-    };
-
-    if (!navigator.onLine) {
-      api.saveOfflineDraft(payload);
-      setOfflineSaved(true);
-      setSubmitting(false);
-      return;
-    }
-
+    setIsSubmitting(true);
     try {
-      await api.createLot(payload);
-      navigate('/lots');
+      const token =
+        localStorage.getItem("token") || localStorage.getItem("access_token") || "";
+      const payload = buildLotPayload(isDraft);
+
+      const response = await fetch(`${getApiBaseUrl()}/lots`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const draftKey = "ecoscrap_local_lot_drafts";
+        const existing = JSON.parse(localStorage.getItem(draftKey) || "[]");
+        existing.unshift({ id: `LOT-${Date.now()}`, ...payload });
+        localStorage.setItem(draftKey, JSON.stringify(existing));
+        setStatusMessage(
+          isDraft
+            ? "Draft saved locally."
+            : "Lot queued locally (backend returned a non-OK status)."
+        );
+        return;
+      }
+
+      setStatusMessage(
+        isDraft ? "Draft saved to your account." : "Scrap lot published successfully."
+      );
     } catch {
-      api.saveOfflineDraft(payload);
-      setOfflineSaved(true);
+      const draftKey = "ecoscrap_local_lot_drafts";
+      const payload = buildLotPayload(isDraft);
+      const existing = JSON.parse(localStorage.getItem(draftKey) || "[]");
+      existing.unshift({ id: `LOT-${Date.now()}`, ...payload });
+      localStorage.setItem(draftKey, JSON.stringify(existing));
+      setStatusMessage("Saved locally while offline.");
     } finally {
-      setSubmitting(false);
+      setIsSubmitting(false);
     }
   };
 
-  if (offlineSaved) {
-    return (
-      <div className="p-6 max-w-xl mx-auto mt-12 bg-white rounded-3xl border p-8 text-center space-y-4">
-        <div className="w-14 h-14 rounded-2xl bg-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
-          <WifiOff className="w-7 h-7" />
-        </div>
-        <h2 className="text-xl font-bold">Scrap Lot Cached Offline!</h2>
-        <p className="text-xs leading-relaxed">
-          Your device appears offline. EcoScrap AI saved your lot locally so zero data is lost.
-        </p>
-        <div className="pt-2 flex gap-3 justify-center">
-          <button
-            onClick={() => navigate('/lots')}
-            className="px-5 py-2.5 rounded-xl bg-sky-400 text-slate-950 font-bold text-xs"
-          >
-            View My Lots & Drafts
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const activeSafetyProtocols =
-    (scanOutcome?.ok && scanOutcome.categoryId && CATEGORY_MAP[scanOutcome.categoryId]?.safety) || [
-      'Store e-waste in a dry, covered area away from open flames or moisture.',
-      'Wear protective gloves when handling sharp metal or circuit edges.',
-    ];
+  const isRejected = Boolean(classification && !classification.isEwaste);
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6 p-6">
       <div>
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/15 text-sky-400 border border-sky-400/30 text-xs font-semibold mb-2">
-          <Sparkles className="w-3.5 h-3.5" />
-          <span>On-Device Neural Vision (MobileNet v2) & Valuation Engine</span>
-          <span
-            className={`w-2 h-2 rounded-full ${modelReady ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'}`}
-          />
-        </div>
-        <h1 className="text-2xl font-bold tracking-tight">Create New Scrap Lot</h1>
-        <p className="text-xs mt-1">
-          Upload a photograph of collected e-waste. Our browser-based neural network identifies electronic hardware, rejects non-e-waste objects, and calculates benchmark valuation.
+        <h1 className="text-3xl font-bold tracking-tight">Create New Scrap Lot</h1>
+        <p className="mt-1 text-sm opacity-80">
+          Upload a photograph of collected e-waste to classify hardware, estimate weight,
+          and calculate benchmark valuation.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: AI Vision Uploader & Results */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="bg-white rounded-2xl border p-5 space-y-4">
-            <h2 className="text-sm font-bold flex items-center gap-2">
-              <Camera className="w-4 h-4 text-sky-400" />
-              <span>1. E-Waste Photograph</span>
-            </h2>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950/70 p-5 lg:col-span-5">
+          <h2 className="text-lg font-semibold">1. E-Waste Photograph</h2>
 
-            <label className="block border-2 border-dashed border-sky-400/40 hover:border-sky-400 rounded-2xl p-6 text-center cursor-pointer transition-colors">
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={handleFileUpload}
-                className="hidden"
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") fileInputRef.current?.click();
+            }}
+            className="flex min-h-[260px] cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-cyan-700/70 bg-slate-900/50 p-4 text-center transition hover:border-cyan-400"
+          >
+            {previewUrl ? (
+              <img
+                src={previewUrl}
+                alt={displayMaterialTitle}
+                className="max-h-60 rounded-lg object-contain"
               />
-              {previewUrl ? (
-                <div className="space-y-3">
-                  <img
-                    src={previewUrl}
-                    alt="Scrap preview"
-                    className="max-h-48 mx-auto rounded-xl object-cover shadow-sm"
-                  />
-                  <p className="text-xs font-semibold text-sky-400">Replace Photo</p>
-                </div>
-              ) : (
-                <div className="space-y-2 py-4">
-                  <div className="w-12 h-12 rounded-2xl bg-sky-500/15 text-sky-400 flex items-center justify-center mx-auto">
-                    <Camera className="w-6 h-6" />
-                  </div>
-                  <p className="text-xs font-bold">Tap to snap or upload photo</p>
-                  <p className="text-[11px]">
-                    Supports JPG, PNG, WEBP (Motherboards, hard disks, pendrives, routers, tablets, cables)
-                  </p>
-                </div>
-              )}
-            </label>
-
-            {aiLoading && (
-              <div className="p-4 rounded-xl bg-sky-500/10 border border-sky-400/30 flex items-center gap-3">
-                <div className="w-5 h-5 border-2 border-sky-400 border-t-transparent rounded-full animate-spin" />
-                <div className="text-xs">
-                  <p className="font-bold text-sky-400">Running Neural Vision (MobileNet v2)...</p>
-                  <p className="text-[11px]">Analyzing pixel features & scrap valuation on-device</p>
-                </div>
-              </div>
-            )}
-
-            {/* Non-E-Waste Rejection Card */}
-            {scanOutcome && !scanOutcome.ok && (
-              <div className="p-4 rounded-2xl bg-rose-950/90 border border-rose-500/60 text-rose-100 space-y-3">
-                <div className="flex items-center gap-2 text-rose-400 font-bold text-xs">
-                  <XCircle className="w-4 h-4 shrink-0" />
-                  <span>{scanOutcome.errorTitle || 'NON-E-WASTE IMAGE DETECTED'}</span>
-                </div>
-
-                <p className="text-xs bg-black/40 p-2.5 rounded-xl border border-rose-500/30 leading-relaxed text-rose-100">
-                  {scanOutcome.errorMessage}
+            ) : (
+              <div className="space-y-2">
+                <p className="font-medium">Tap to snap or upload photo</p>
+                <p className="text-xs opacity-70">
+                  Supports JPG, PNG, WEBP (RAM sticks, motherboards, hard disks, routers,
+                  tablets, cables)
                 </p>
-
-                {scanOutcome.topPredictions.length > 0 && (
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-bold uppercase text-amber-300">
-                      What Neural Vision Detected:
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {scanOutcome.topPredictions.map((pred, idx) => (
-                        <span
-                          key={idx}
-                          className="text-[10px] font-mono px-2 py-0.5 rounded bg-black/50 border border-rose-500/30 text-rose-200"
-                        >
-                          {pred.label}: {pred.confidence}%
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Valid E-Waste AI Result Card */}
-            {scanOutcome && scanOutcome.ok && (
-              <div className="p-4 rounded-2xl bg-[#0D1E26] border border-emerald-400/40 text-slate-100 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    Neural Vision Result
-                  </span>
-                  <span className="text-[10px] font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2 py-0.5 rounded-full font-bold">
-                    {scanOutcome.confidence}% Confidence
-                  </span>
-                </div>
-
-                <div>
-                  <p className="text-[10px] font-bold uppercase text-slate-400">Detected Asset</p>
-                  <p className="text-base font-extrabold text-white">{scanOutcome.detectedObjectName}</p>
-                  <p className="text-xs text-emerald-300 capitalize">Group: {scanOutcome.categoryId}</p>
-                </div>
-
-                {/* Scrap Price & Weight Indicator */}
-                <div className="grid grid-cols-2 gap-2 bg-slate-950/80 p-2.5 rounded-xl border border-emerald-400/25">
-                  <div>
-                    <span className="text-[10px] uppercase text-slate-400 block">Est. Weight</span>
-                    <span className="text-xs font-mono font-bold text-sky-300">
-                      {scanOutcome.estimatedWeightKg ?? numWeight} kg
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] uppercase text-slate-400 flex items-center gap-0.5">
-                      <IndianRupee className="w-2.5 h-2.5 text-emerald-400" />
-                      Price Indicator
-                    </span>
-                    <span className="text-xs font-mono font-bold text-emerald-400">
-                      ₹{scanOutcome.ratePerKg ?? baseRate}/kg (≈₹
-                      {scanOutcome.estimatedPriceInr ??
-                        Math.round(
-                          (scanOutcome.ratePerKg ?? baseRate) *
-                            (scanOutcome.estimatedWeightKg ?? numWeight)
-                        )}
-                      )
-                    </span>
-                  </div>
-                </div>
-
-                {scanOutcome.topPredictions.length > 0 && (
-                  <div className="bg-slate-950/70 p-2.5 rounded-xl border border-slate-700 space-y-1">
-                    <p className="text-[10px] font-bold uppercase text-sky-400">Top Classifications</p>
-                    {scanOutcome.topPredictions.slice(0, 3).map((p, i) => (
-                      <div key={i} className="flex justify-between text-[11px] text-slate-300">
-                        <span>
-                          {i + 1}. {p.label}
-                        </span>
-                        <span className="font-mono text-emerald-300">{p.confidence}%</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <p className="text-[10px] font-bold text-amber-400 uppercase flex items-center gap-1">
-                    <AlertTriangle className="w-3 h-3" />
-                    Handling Safety Protocols
-                  </p>
-                  <ul className="space-y-1">
-                    {activeSafetyProtocols.map((p, i) => (
-                      <li key={i} className="text-[11px] text-slate-300 flex items-start gap-1.5">
-                        <span className="text-amber-400 font-bold">•</span>
-                        <span>{p}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
               </div>
             )}
           </div>
-        </div>
 
-        {/* Right: Lot Details & Dynamic Pricing Engine */}
-        <form onSubmit={handleSubmit} className="lg:col-span-7 space-y-4">
-          <div className="bg-white rounded-2xl border p-6 space-y-5">
-            <h2 className="text-sm font-bold flex items-center gap-2">
-              <Scale className="w-4 h-4 text-sky-400" />
-              <span>2. Lot Specifications & Valuation</span>
-            </h2>
+          {previewUrl && (
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="rounded-lg border border-slate-700 px-3 py-2 text-sm hover:bg-slate-900"
+              >
+                Replace Photo
+              </button>
+              <button
+                type="button"
+                onClick={handleClearPhoto}
+                className="rounded-lg border border-rose-800/70 px-3 py-2 text-sm text-rose-300 hover:bg-rose-950/50"
+              >
+                Remove Photo
+              </button>
+            </div>
+          )}
+
+          {isAnalyzing && (
+            <div className="rounded-xl border border-cyan-800/60 bg-cyan-950/30 p-3 text-sm text-cyan-200">
+              Analyzing hardware with multimodal vision...
+            </div>
+          )}
+
+          {isRejected && (
+            <div className="space-y-2 rounded-xl border border-rose-800/70 bg-rose-950/40 p-4 text-sm text-rose-200">
+              <p className="font-semibold">Non-E-Waste Image Detected</p>
+              <p>
+                {classification?.rejectionReason ||
+                  "This appears to be a screenshot or non-electronic image. Please upload an actual e-waste photograph."}
+              </p>
+            </div>
+          )}
+
+          {classification && classification.isEwaste && (
+            <div className="space-y-1 rounded-xl border border-emerald-800/60 bg-emerald-950/30 p-3 text-sm text-emerald-200">
+              <p className="font-semibold">Detected: {displayMaterialTitle}</p>
+              <p className="text-xs opacity-90">
+                Confidence: {classification.confidence}% · Benchmark Rate: ₹
+                {effectiveRatePerKg}/kg
+              </p>
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-4 rounded-2xl border border-slate-800 bg-slate-950/70 p-5 lg:col-span-7">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-semibold">2. Lot Specifications &amp; Valuation</h2>
+            <span className="text-xs text-sky-400">
+              * You can override or correct AI classification
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-sm font-medium">Material Category</label>
+              <select
+                value={categoryId}
+                onChange={(e) => handleCategorySelect(e.target.value as EcoScrapCategoryId)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm"
+              >
+                {CATEGORY_OPTIONS.map((opt) => {
+                  const isActiveRamOverride =
+                    opt.id === categoryId &&
+                    displayMaterialTitle.toLowerCase().includes("ram");
+                  const label = isActiveRamOverride
+                    ? `${displayMaterialTitle} (Base Ref: ₹${opt.baseRate}/kg)`
+                    : `${opt.label} (Base Ref: ₹${opt.baseRate}/kg)`;
+                  return (
+                    <option key={opt.id} value={opt.id}>
+                      {label}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
 
             <div>
-              <div className="flex justify-between items-center mb-1.5">
-                <label className="text-xs font-bold">Material Category</label>
-                <span className="text-[11px] text-sky-400 font-medium">
-                  * You can override or correct AI classification
-                </span>
-              </div>
+              <label className="mb-1 block text-sm font-medium">Approximate Weight (kg)</label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={weightKg}
+                onChange={(e) => setWeightKg(Math.max(0, Number(e.target.value) || 0))}
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-sm font-medium">Physical Condition</label>
               <select
-                value={selectedCategory?.category_id ?? selectedCategoryId}
-                onChange={(e) => {
-                  setAiSuggestedRate(undefined);
-                  setSelectedCategoryId(Number(e.target.value));
-                }}
-                className="w-full rounded-xl px-3.5 py-2.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-sky-400"
+                value={condition}
+                onChange={(e) => setCondition(e.target.value as ConditionKey)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm"
               >
-                {prices.map((p) => (
-                  <option key={p.category_id} value={p.category_id}>
-                    {p.category_name} (Base Ref: ₹{getRecordPrice(p)}/kg)
+                {(Object.keys(CONDITION_MULTIPLIERS) as ConditionKey[]).map((key) => (
+                  <option key={key} value={key}>
+                    {CONDITION_MULTIPLIERS[key].label}
                   </option>
                 ))}
               </select>
             </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  Approximate Weight (kg)
-                </label>
-                <div className="relative">
-                  <input
-                    type="number"
-                    step="0.05"
-                    min="0.05"
-                    required
-                    value={weightKg}
-                    onChange={(e) => setWeightKg(e.target.value)}
-                    className="w-full rounded-xl pl-3.5 pr-10 py-2.5 text-sm font-mono font-bold focus:outline-none focus:ring-2 focus:ring-sky-400"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold">
-                    kg
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold mb-1.5">Physical Condition</label>
-                <select
-                  value={condition}
-                  onChange={(e) => setCondition(e.target.value)}
-                  className="w-full rounded-xl px-3.5 py-2.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-sky-400"
-                >
-                  <option value="Good (Clean, Sorted, Intact)">Good (Clean, Sorted, Intact)</option>
-                  <option value="Fair (Average Scrap Condition)">Fair (Average Scrap Condition)</option>
-                  <option value="Mixed / Unsorted Batch">Mixed / Unsorted Batch</option>
-                  <option value="Damaged / Dismantled">Damaged / Dismantled</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Live Pricing Benchmark Box */}
-            <div className="p-5 rounded-2xl bg-[#0D1E26] border border-sky-400/35 text-slate-100 space-y-3">
-              <div className="flex items-center justify-between">
-                <div>
-                  <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider">
-                    Fair Market Valuation Estimate
-                  </span>
-                  <p className="text-3xl font-extrabold text-white mt-0.5 font-mono">
-                    ₹{estimatedValue.toLocaleString()}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <span className="text-[11px] text-slate-400 block">Indicative Spread</span>
-                  <span className="text-xs font-mono font-bold text-emerald-400">
-                    ₹{spreadMin.toLocaleString()} – ₹{spreadMax.toLocaleString()}
-                  </span>
-                </div>
-              </div>
-
-              <div className="text-xs bg-slate-950/70 p-3 rounded-xl border border-slate-700 leading-relaxed text-slate-200">
-                Estimated Value of ₹{estimatedValue.toLocaleString()} calculated using current reference rate of ₹{baseRate}/kg for {selectedCategory?.category_name} across {numWeight} kg.
-              </div>
-
-              <div className="flex items-center gap-1.5 text-[11px] text-slate-300">
-                <Info className="w-3.5 h-3.5 shrink-0 text-sky-400" />
-                <span>
-                  Formula: Weight ({numWeight} kg) × Reference Index (₹{baseRate}/kg). Final binding offer is confirmed by recycler quotation.
-                </span>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold mb-1.5">
-                Material Description & Batch Notes
-              </label>
-              <textarea
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Describe source, purity, or sorting notes..."
-                className="w-full rounded-xl p-3 text-xs focus:outline-none focus:ring-2 focus:ring-sky-400"
-              />
-            </div>
-
-            <div className="pt-2 flex flex-col sm:flex-row gap-3">
-              <button
-                type="submit"
-                disabled={submitting || isInvalidNonEwaste}
-                className="flex-1 py-3 px-6 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>
-                  {submitting
-                    ? 'Saving Scrap Lot...'
-                    : isInvalidNonEwaste
-                      ? 'Upload Valid E-Waste Photo to Continue'
-                      : 'Save Lot & Find Verified Recyclers'}
-                </span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                disabled={isInvalidNonEwaste}
-                onClick={() => {
-                  api.saveOfflineDraft({
-                    category_id: selectedCategory?.category_id ?? selectedCategoryId,
-                    weight_kg: numWeight,
-                    condition,
-                    description,
-                  });
-                  setOfflineSaved(true);
-                }}
-                className="py-3 px-4 rounded-xl border border-slate-600 hover:bg-slate-800 disabled:opacity-45 text-xs font-semibold flex items-center justify-center gap-1.5"
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>Save Draft Locally</span>
-              </button>
-            </div>
           </div>
-        </form>
+
+          <div className="space-y-2 rounded-2xl border border-teal-800/60 bg-teal-950/25 p-5">
+            <div className="flex items-center justify-between text-xs uppercase tracking-wider text-teal-300">
+              <span>Fair Market Valuation Estimate</span>
+              <span>
+                Indicative Spread: ₹{indicativeLowInr.toLocaleString("en-IN")} – ₹
+                {indicativeHighInr.toLocaleString("en-IN")}
+              </span>
+            </div>
+
+            <div className="text-3xl font-bold text-emerald-300">
+              ₹{estimatedValueInr.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+            </div>
+
+            <p className="text-xs opacity-85">
+              {previewUrl && weightKg > 0
+                ? `Estimated Value of ₹${estimatedValueInr.toLocaleString("en-IN")} calculated using current reference rate of ₹${effectiveRatePerKg}/kg for ${displayMaterialTitle} across ${weightKg} kg.`
+                : "Upload an e-waste photograph (and enter weight > 0 kg) to calculate valuation. Default value is ₹0 before upload."}
+            </p>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-sm font-medium">
+              Material Description &amp; Batch Notes
+            </label>
+            <textarea
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Describe source, purity, or sorting notes..."
+              className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2.5 text-sm"
+            />
+          </div>
+
+          {errorMessage && (
+            <div className="rounded-xl border border-rose-800/70 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+              {errorMessage}
+            </div>
+          )}
+
+          {statusMessage && (
+            <div className="rounded-xl border border-emerald-800/70 bg-emerald-950/40 px-4 py-3 text-sm text-emerald-200">
+              {statusMessage}
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 pt-2">
+            <button
+              type="button"
+              disabled={isSubmitting || isAnalyzing || isRejected}
+              onClick={() => handleSubmitLot(false)}
+              className="rounded-xl bg-emerald-500 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isRejected
+                ? "Upload Valid E-Waste Photo to Continue"
+                : isSubmitting
+                  ? "Saving Lot..."
+                  : "Save Lot & Find Verified Recyclers →"}
+            </button>
+
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => handleSubmitLot(true)}
+              className="rounded-xl border border-slate-700 px-4 py-3 text-sm font-medium hover:bg-slate-900 disabled:opacity-50"
+            >
+              Save Draft Locally
+            </button>
+          </div>
+        </section>
       </div>
     </div>
   );

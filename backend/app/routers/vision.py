@@ -52,8 +52,9 @@ class EwasteVisionResponse(BaseModel):
     )
     detected_item: str = Field(
         description=(
-            "Specific hardware name, e.g., 'Stacked PCB / Motherboard Scrap', "
-            "'Wi-Fi Router', 'Hard Disk Drive (HDD)', 'USB Pendrive', 'Tablet Device'."
+            "Specific hardware name, e.g., 'RAM Sticks / Memory Modules', "
+            "'Stacked PCB / Motherboard Scrap', 'Wi-Fi Router', "
+            "'Hard Disk Drive (HDD)', 'USB Pendrive', 'Tablet Device'."
         )
     )
     confidence: float = Field(description="Confidence percentage 0-100.")
@@ -74,8 +75,11 @@ You are an industrial e-waste sorting and valuation vision system for EcoScrap A
 Inspect the uploaded photograph carefully and classify it into structured JSON:
 1. Reject non-e-waste images (is_ewaste = false): phone screenshots, social media memes,
    animals, people, vehicles, paper, or furniture.
-2. Accurately distinguish hardware types:
-   - Stacked green/blue/brown circuit boards, motherboards, RAM sticks, IC chips
+2. Accurately distinguish hardware types and name RAM sticks explicitly as
+   'RAM Sticks / Memory Modules' (never just 'Printed Circuit Boards'):
+   - RAM sticks / DIMM / SO-DIMM memory modules -> category_id: 'circuit-boards',
+     detected_item: 'RAM Sticks / Memory Modules', rate_per_kg: 340
+   - Stacked green/blue/brown circuit boards, motherboards, IC chips
      -> category_id: 'circuit-boards', rate_per_kg: 340
    - Wi-Fi routers, modems, access points, tablets, iPads, smartphones
      -> category_id: 'smartphones', rate_per_kg: 190
@@ -109,6 +113,14 @@ def _normalize_response(payload: dict[str, object]) -> EwasteVisionResponse:
 
     is_ewaste = bool(payload.get("is_ewaste", True))
     detected_item = str(payload.get("detected_item") or "Electronic Hardware").strip()
+
+    lowered_item = detected_item.lower()
+    if (
+        "ram" in lowered_item
+        or "dimm" in lowered_item
+        or "memory module" in lowered_item
+    ) and "ram sticks" not in lowered_item:
+        detected_item = "RAM Sticks / Memory Modules"
 
     try:
         confidence = float(payload.get("confidence", 85.0))  # type: ignore[arg-type]
@@ -176,7 +188,7 @@ async def classify_ewaste_image(
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=85)
         jpeg_bytes = buf.getvalue()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise HTTPException(
             status_code=400, detail=f"Invalid image file: {exc}"
         ) from exc
