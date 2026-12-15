@@ -241,18 +241,16 @@ export const CreateLotPage: React.FC = () => {
   const buildLotPayload = (isDraft: boolean) => {
     const isRam = displayMaterialTitle.toLowerCase().includes("ram");
     const backendCategoryId = isRam ? 9 : selectedCategoryOption.backendCategoryId;
+    const rawConfidence = classification?.confidence ?? 90;
     const confidenceNormalized = Number(
-      (((classification?.confidence ?? 90) > 1
-        ? (classification?.confidence ?? 90) / 100
-        : (classification?.confidence ?? 0.9))
-      ).toFixed(3)
+      (rawConfidence > 1 ? rawConfidence / 100 : rawConfidence).toFixed(3)
     );
 
     return {
       category_id: backendCategoryId,
       description:
         notes.trim() ||
-        `Detected ${displayMaterialTitle} (${classification?.confidence ?? 90}% confidence).`,
+        `Detected ${displayMaterialTitle} (${rawConfidence}% confidence). Est. lot value: ₹${estimatedValueInr} (@ ₹${effectiveRatePerKg}/kg).`,
       weight_kg: Number(weightKg.toFixed(3)),
       condition,
       latitude: 19.041,
@@ -263,6 +261,7 @@ export const CreateLotPage: React.FC = () => {
         confidence: confidenceNormalized,
         category: displayMaterialTitle,
         suggested_rate: effectiveRatePerKg,
+        estimated_value: estimatedValueInr,
       }),
     };
   };

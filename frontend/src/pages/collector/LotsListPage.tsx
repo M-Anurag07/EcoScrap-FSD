@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api';
 import { ScrapLot } from '../../types';
+import { resolveLotDisplayValuation, resolveLotTitle } from '../../utils/lotValuation';
 import { 
   Package, Search, Filter, PlusCircle, ArrowUpRight, 
-  Trash2, ShieldCheck, Clock, CheckCircle2, ChevronRight, WifiOff, RefreshCw 
+  Trash2, ChevronRight, WifiOff, RefreshCw 
 } from 'lucide-react';
 
 export const LotsListPage: React.FC = () => {
@@ -61,8 +62,10 @@ export const LotsListPage: React.FC = () => {
 
   const filteredLots = lots.filter(lot => {
     const matchesStatus = statusFilter === 'all' || lot.status === statusFilter;
+    const displayTitle = resolveLotTitle(lot as any);
     const matchesSearch = 
       lot.lot_ref.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      displayTitle.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (lot.category_name && lot.category_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (lot.collector_name && lot.collector_name.toLowerCase().includes(searchQuery.toLowerCase()));
     return matchesStatus && matchesSearch;
@@ -174,10 +177,13 @@ export const LotsListPage: React.FC = () => {
               cancelled: 'bg-rose-50 text-rose-800 border-rose-200',
             };
 
+            const { title, estimatedValue } = resolveLotDisplayValuation(lot as any);
+
             return (
               <div
                 key={lot.id}
-                className="bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-400 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group"
+                onClick={() => navigate(`/matching?lot_id=${lot.id}`)}
+                className="bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-400 p-5 shadow-xs hover:shadow-md transition-all flex flex-col justify-between group cursor-pointer"
               >
                 <div className="space-y-3">
                   {/* Top Bar */}
@@ -193,7 +199,7 @@ export const LotsListPage: React.FC = () => {
                   {/* Material Name & Weight */}
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 group-hover:text-emerald-700 transition-colors">
-                      {lot.category_name}
+                      {title}
                     </h3>
                     <p className="text-xs text-slate-500 mt-0.5">
                       Collector: <strong className="text-slate-700">{lot.collector_name}</strong>
@@ -209,7 +215,7 @@ export const LotsListPage: React.FC = () => {
                     <div>
                       <span className="text-[10px] text-slate-400 uppercase font-semibold">Estimated Value</span>
                       <p className="text-xs font-bold text-emerald-800 font-mono">
-                        ₹{lot.estimated_value?.toLocaleString()}
+                        ₹{estimatedValue.toLocaleString('en-IN', { maximumFractionDigits: 2 })}
                       </p>
                     </div>
                   </div>
@@ -229,7 +235,10 @@ export const LotsListPage: React.FC = () => {
 
                   <div className="flex items-center gap-1.5">
                     <button
-                      onClick={() => handleDelete(lot.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(lot.id);
+                      }}
                       title="Delete Lot"
                       className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50 transition-colors"
                     >
@@ -238,6 +247,7 @@ export const LotsListPage: React.FC = () => {
 
                     <Link
                       to={`/matching?lot_id=${lot.id}`}
+                      onClick={(e) => e.stopPropagation()}
                       className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 font-bold text-xs transition-colors flex items-center gap-1"
                     >
                       <span>Find Recyclers</span>
