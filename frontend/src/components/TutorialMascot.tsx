@@ -80,39 +80,47 @@ const SECTION_DESCRIPTIONS: Record<string, { title: string; description: string 
   },
 };
 
-const TOUR_SEEN_KEY = 'ecoscrap_demo_tour_seen_sessions';
+const NEW_SIGNUP_KEY = 'ecoscrap_new_signup';
+const PENDING_EMAIL_KEY = 'ecoscrap_pending_tutorial_email';
+const SEEN_PREFIX = 'ecoscrap_tutorial_seen_';
 const TOUR_ACTIVE_SESSION_KEY = 'ecoscrap_demo_active_session';
 
-function getSeenSessions(): Set<string> {
+function getCurrentAccountKey(): string | null {
   try {
-    const raw = sessionStorage.getItem(TOUR_SEEN_KEY);
-    if (!raw) return new Set<string>();
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? new Set<string>(parsed.map(String)) : new Set<string>();
-  } catch {
-    return new Set<string>();
-  }
-}
-
-function markSessionSeen(sessionKey: string): void {
-  try {
-    const seen = getSeenSessions();
-    seen.add(sessionKey);
-    sessionStorage.setItem(TOUR_SEEN_KEY, JSON.stringify(Array.from(seen)));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function clearSessionSeen(sessionKey?: string): void {
-  try {
-    if (!sessionKey) {
-      sessionStorage.removeItem(TOUR_SEEN_KEY);
-      return;
+    const pendingEmail = localStorage.getItem(PENDING_EMAIL_KEY);
+    if (pendingEmail && pendingEmail.trim()) {
+      return pendingEmail.trim().toLowerCase();
     }
-    const seen = getSeenSessions();
-    seen.delete(sessionKey);
-    sessionStorage.setItem(TOUR_SEEN_KEY, JSON.stringify(Array.from(seen)));
+
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k.startsWith('ecoscrap_tour_') || k.startsWith(SEEN_PREFIX)) continue;
+      const raw = localStorage.getItem(k);
+      if (!raw || !raw.startsWith('{')) continue;
+      const parsed = JSON.parse(raw);
+      const userObj = parsed?.user && typeof parsed.user === 'object' ? parsed.user : parsed;
+      const id = userObj?.email ?? userObj?.id ?? userObj?.user_id;
+      if (id) return String(id).trim().toLowerCase();
+    }
+  } catch {
+    // ignore storage/JSON errors
+  }
+  return null;
+}
+
+function hasSeenAccountTutorial(accountKey: string | null): boolean {
+  if (!accountKey) return false;
+  try {
+    return localStorage.getItem(`${SEEN_PREFIX}${accountKey}`) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function markAccountTutorialSeen(accountKey: string | null): void {
+  if (!accountKey) return;
+  try {
+    localStorage.setItem(`${SEEN_PREFIX}${accountKey}`, 'true');
   } catch {
     // ignore storage errors
   }
@@ -120,79 +128,25 @@ function clearSessionSeen(sessionKey?: string): void {
 
 function isDemoAccountActive(): boolean {
   try {
-    const explicitDemoFlag =
+    return (
       localStorage.getItem('ecoscrap_is_demo') === 'true' ||
-      sessionStorage.getItem('ecoscrap_is_demo') === 'true';
-    if (explicitDemoFlag) return true;
-
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || k.startsWith('ecoscrap_tour_')) continue;
-      const raw = localStorage.getItem(k);
-      if (!raw) continue;
-
-      const lowerRaw = raw.toLowerCase();
-      if (
-        k.toLowerCase().includes('demo') ||
-        lowerRaw.includes('"is_demo":true') ||
-        lowerRaw.includes('"isdemo":true') ||
-        lowerRaw.includes('ramesh') ||
-        lowerRaw.includes('ecogreen') ||
-        lowerRaw.includes('deshmukh') ||
-        lowerRaw.includes('demo')
-      ) {
-        return true;
-      }
-    }
-
-    const visibleText = (document.body.innerText || '').toLowerCase();
-    if (
-      visibleText.includes('ramesh yadav') ||
-      visibleText.includes('ecogreen') ||
-      visibleText.includes('deshmukh') ||
-      visibleText.includes('demo')
-    ) {
-      return true;
-    }
+      sessionStorage.getItem('ecoscrap_is_demo') === 'true'
+    );
   } catch {
-    // ignore storage/DOM errors
+    return false;
   }
-  return false;
 }
 
-// Stable per-demo-user/role session key (independent of sub-route like /create-lot)
 function getDemoSessionKey(): string {
-  try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k || k.startsWith('ecoscrap_tour_')) continue;
-      const raw = localStorage.getItem(k);
-      if (!raw || !raw.startsWith('{')) continue;
-      const parsed = JSON.parse(raw);
-      const userObj = parsed?.user && typeof parsed.user === 'object' ? parsed.user : parsed;
-      const id =
-        userObj?.email ??
-        userObj?.id ??
-        userObj?.user_id ??
-        userObj?.role ??
-        userObj?.name;
-      if (id) return `demo-user:${String(id).trim().toLowerCase()}`;
-    }
-  } catch {
-    // ignore JSON errors
-  }
-
   try {
     const saved = sessionStorage.getItem(TOUR_ACTIVE_SESSION_KEY);
     if (saved) return saved;
-
     const text = (document.body.innerText || '').toLowerCase();
     let inferred = 'demo-role:default';
     if (text.includes('ramesh') || text.includes('collector')) inferred = 'demo-role:collector';
     else if (text.includes('ecogreen') || text.includes('deshmukh') || text.includes('recycler'))
       inferred = 'demo-role:recycler';
     else if (text.includes('verifier') || text.includes('admin')) inferred = 'demo-role:admin';
-
     sessionStorage.setItem(TOUR_ACTIVE_SESSION_KEY, inferred);
     return inferred;
   } catch {
@@ -336,14 +290,15 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   ready = true,
   isOpen: controlledOpen,
   onClose,
-  demoOnly = true,
 }) => {
   const [internalOpen, setInternalOpen] = useState<boolean>(false);
   const [steps, setSteps] = useState<TourStep[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
   const [liveRect, setLiveRect] = useState<DOMRect | null>(null);
   const [botPos, setBotPos] = useState<{ x: number; y: number }>({ x: 300, y: 150 });
-  const evaluatedSessionRef = useRef<string | null>(null);
+  const evaluatedTokenRef = useRef<string | null>(null);
+  const activeAccountRef = useRef<string | null>(null);
+  const activeModeRef = useRef<'demo' | 'signup' | null>(null);
 
   const isVisible = ready && (controlledOpen !== undefined ? controlledOpen : internalOpen);
 
@@ -418,37 +373,66 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
     setSteps(collected);
   }, []);
 
-  const evaluateDemoTour = useCallback(() => {
+  const evaluateTourTrigger = useCallback(() => {
     if (!ready) return;
 
     const sidebarEl = document.querySelector('aside, [class*="sidebar"]');
     if (!sidebarEl) return;
 
-    const demoActive = demoOnly ? isDemoAccountActive() : true;
-    if (!demoActive) {
-      setInternalOpen(false);
+    const demoActive = isDemoAccountActive();
+    const isNewSignup = localStorage.getItem(NEW_SIGNUP_KEY) === 'true';
+    const accountKey = getCurrentAccountKey();
+
+    // 1. Real newly registered account: show ONCE on first entry, then mark seen
+    if (!demoActive && isNewSignup) {
+      const signupToken = `signup:${accountKey || 'unknown'}`;
+      if (evaluatedTokenRef.current === signupToken) return;
+
+      if (hasSeenAccountTutorial(accountKey)) {
+        localStorage.removeItem(NEW_SIGNUP_KEY);
+        localStorage.removeItem(PENDING_EMAIL_KEY);
+        return;
+      }
+
+      evaluatedTokenRef.current = signupToken;
+      activeModeRef.current = 'signup';
+      activeAccountRef.current = accountKey;
+
+      markAccountTutorialSeen(accountKey);
+      localStorage.removeItem(NEW_SIGNUP_KEY);
+      localStorage.removeItem(PENDING_EMAIL_KEY);
+
+      setCurrentStep(0);
+      setInternalOpen(true);
+      buildTourSteps();
       return;
     }
 
-    const sessionKey = getDemoSessionKey();
-    if (evaluatedSessionRef.current === sessionKey) return;
-    evaluatedSessionRef.current = sessionKey;
+    // 2. Demo account: show ALWAYS when entering a demo session
+    if (demoActive) {
+      const demoToken = `demo:${getDemoSessionKey()}:${window.location.pathname}`;
+      if (activeModeRef.current === 'demo' && evaluatedTokenRef.current === demoToken) return;
 
-    const seenSessions = getSeenSessions();
-    if (seenSessions.has(sessionKey)) {
-      setInternalOpen(false);
+      // Trigger once per demo entry (re-triggers on new demo session/role switch)
+      const entryKey = `demo-entry:${getDemoSessionKey()}`;
+      if (evaluatedTokenRef.current === entryKey) return;
+
+      evaluatedTokenRef.current = entryKey;
+      activeModeRef.current = 'demo';
+      activeAccountRef.current = null;
+
+      setCurrentStep(0);
+      setInternalOpen(true);
+      buildTourSteps();
       return;
     }
 
-    markSessionSeen(sessionKey);
-    setCurrentStep(0);
-    setInternalOpen(true);
-    buildTourSteps();
-  }, [ready, demoOnly, buildTourSteps]);
+    // 3. Returning real account: do not auto-popup
+    setInternalOpen(false);
+  }, [ready, buildTourSteps]);
 
   useEffect(() => {
     const pauseForMenu = () => {
-      markSessionSeen(getDemoSessionKey());
       setInternalOpen(false);
     };
 
@@ -461,30 +445,23 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
 
       try {
         sessionStorage.removeItem(TOUR_ACTIVE_SESSION_KEY);
+        if (roleKey) sessionStorage.setItem(TOUR_ACTIVE_SESSION_KEY, roleKey);
       } catch {
         // ignore storage errors
       }
 
+      evaluatedTokenRef.current = null;
+      activeModeRef.current = 'demo';
+      setCurrentStep(0);
+      setInternalOpen(true);
       window.setTimeout(() => {
-        const nextKey = roleKey || getDemoSessionKey();
-        try {
-          sessionStorage.setItem(TOUR_ACTIVE_SESSION_KEY, nextKey);
-        } catch {
-          // ignore storage errors
-        }
-        clearSessionSeen(nextKey);
-        evaluatedSessionRef.current = nextKey;
-        markSessionSeen(nextKey);
-        setCurrentStep(0);
-        setInternalOpen(true);
         buildTourSteps();
       }, 120);
     };
 
     (window as unknown as { restartEcoScrapTour?: () => void }).restartEcoScrapTour = () => {
-      clearSessionSeen();
-      evaluatedSessionRef.current = null;
-      evaluateDemoTour();
+      evaluatedTokenRef.current = null;
+      evaluateTourTrigger();
     };
 
     window.addEventListener('ecoscrap:pause-tour', pauseForMenu);
@@ -495,20 +472,20 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
 
     window.history.pushState = function (...args) {
       origPushState(...args);
-      window.setTimeout(evaluateDemoTour, 150);
+      window.setTimeout(evaluateTourTrigger, 150);
     };
     window.history.replaceState = function (...args) {
       origReplaceState(...args);
-      window.setTimeout(evaluateDemoTour, 150);
+      window.setTimeout(evaluateTourTrigger, 150);
     };
 
     const observer = new MutationObserver(() => {
-      evaluateDemoTour();
+      evaluateTourTrigger();
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
-    const intervalId = window.setInterval(evaluateDemoTour, 1200);
-    evaluateDemoTour();
+    const intervalId = window.setInterval(evaluateTourTrigger, 800);
+    evaluateTourTrigger();
 
     return () => {
       window.removeEventListener('ecoscrap:pause-tour', pauseForMenu);
@@ -518,7 +495,7 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
       observer.disconnect();
       window.clearInterval(intervalId);
     };
-  }, [evaluateDemoTour, buildTourSteps]);
+  }, [evaluateTourTrigger, buildTourSteps]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -580,7 +557,9 @@ export const TutorialMascot: React.FC<TutorialMascotProps> = ({
   }, [isVisible, steps, currentStep]);
 
   const finishTour = () => {
-    markSessionSeen(getDemoSessionKey());
+    if (activeModeRef.current === 'signup' && activeAccountRef.current) {
+      markAccountTutorialSeen(activeAccountRef.current);
+    }
     setInternalOpen(false);
     setCurrentStep(0);
     if (onClose) onClose();

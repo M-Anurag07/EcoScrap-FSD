@@ -43,9 +43,10 @@ export const RegisterPage: React.FC = () => {
     setLoading(true);
 
     try {
+      const normalizedEmail = email.trim().toLowerCase();
       const payload: any = {
         name,
-        email,
+        email: normalizedEmail,
         password,
         role,
         general_location: location,
@@ -61,7 +62,16 @@ export const RegisterPage: React.FC = () => {
       }
 
       await register(payload);
+
+      // Ensure leftover demo mode state does not bleed into a real registration
+      localStorage.removeItem('ecoscrap_is_demo');
+      sessionStorage.removeItem('ecoscrap_is_demo');
+
+      // Signal first-time onboarding tutorial for this newly created account
       localStorage.setItem('ecoscrap_new_signup', 'true');
+      localStorage.setItem('ecoscrap_pending_tutorial_email', normalizedEmail);
+      localStorage.removeItem(`ecoscrap_tutorial_seen_${normalizedEmail}`);
+
       if (role === 'recycler') navigate('/recycler');
       else navigate('/collector');
     } catch (err: any) {
