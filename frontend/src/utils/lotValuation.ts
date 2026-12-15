@@ -14,6 +14,19 @@ export interface ResolvedLotValuation {
   ratePerKg: number | null;
 }
 
+const BACKEND_CATEGORY_RATES_INR: Record<number, number> = {
+  1: 340, // Printed Circuit Boards (PCBs)
+  2: 340, // Copper Cables
+  3: 150, // Lithium-ion Batteries
+  4: 140, // LCD Panels
+  5: 65,  // CRT Monitors
+  6: 115, // Electric Motors / Appliances
+  7: 280, // Magnet-bearing Assemblies
+  8: 45,  // Mixed Electronic Plastics
+  9: 340, // Computer Components / RAM Sticks
+  10: 190, // Other Electronic Waste
+};
+
 function parseAiClassification(
   raw: LotValuationInput["ai_classification"]
 ): Record<string, unknown> | null {
@@ -28,6 +41,32 @@ function parseAiClassification(
   } catch {
     return null;
   }
+}
+
+function toFinitePositiveNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value) && value > 0) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim().length > 0) {
+    const parsed = Number(value.replace(/[₹,\s]/g, ""));
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return null;
+}
+
+function extractRateFromDescription(
+  description?: string | null,
+  ai?: Record<string, unknown> | null
+): number | null {
+  const aiRate = toFinitePositiveNumber(ai?.suggested_rate);
+  if (aiRate !== null) return aiRate;
+
+  const text = String(description || "");
+  const match = text.match(/@\s*[₹INR\s]*([\d,]+(?:\.\d+)?)\s*\/\s*kg/i);
+  if (match?.[1]) {
+    return toFinitePositiveNumber(match[1]);
+  }
+  return null;
 }
 
 export function resolveLotTitle(lot: LotValuationInput): string {
@@ -53,21 +92,12 @@ export function resolveLotTitle(lot: LotValuationInput): string {
 
 export function resolveLotDisplayValuation(lot: LotValuationInput): ResolvedLotValuation {
   const title = resolveLotTitle(lot);
-  const weightKg = typeof lot.weight_kg === "number" && lot.weight_kg > 0 ? lot.weight_kg : 0;
-  const backendValue =
-    typeof lot.estimated_value === "number" && Number.isFinite(lot.estimated_value)
-      ? lot.estimated_value
-      : 0;
+  const weightKg = toFinitePositiveNumber(lot.weight_kg) ?? 0;
+  const backendValue = toFinitePositiveNumber(lot.estimated_value) ?? 0;
 
   const ai = parseAiClassification(lot.ai_classification);
-  const aiRate =
-    ai && typeof ai.suggested_rate === "number" && ai.suggested_rate > 0
-      ? ai.suggested_rate
-      : null;
-  const aiEstimatedValue =
-    ai && typeof ai.estimated_value === "number" && ai.estimated_value > 0
-      ? ai.estimated_value
-      : null;
+  const aiEstimatedValue = toFinitePositiveNumber(ai?.estimated_value);
+  const aiRate = extractRateFromDescription(lot.description, ai);
 
   if (aiEstimatedValue !== null) {
     return {
@@ -77,16 +107,17 @@ export function resolveLotDisplayValuation(lot: LotValuationInput): ResolvedLotV
     };
   }
 
+  const condition = String(lot.condition || "fair").toLowerCase();
+  const factor =
+    condition === "good"
+      ? 1.12
+      : condition === "mixed"
+        ? 0.95
+        : condition === "damaged"
+          ? 0.85
+          : 1.0;
+
   if (aiRate !== null && weightKg > 0) {
-    const condition = (lot.condition || "fair").toLowerCase();
-    const factor =
-      condition === "good"
-        ? 1.12
-        : condition === "mixed"
-          ? 0.95
-          : condition === "damaged"
-            ? 0.85
-            : 1.0;
     return {
       title,
       estimatedValue: Number((weightKg * aiRate * factor).toFixed(2)),
@@ -94,9 +125,31 @@ export function resolveLotDisplayValuation(lot: LotValuationInput): ResolvedLotV
     };
   }
 
+  if (backendValue > 0) {
+    return {
+      title,
+      estimatedValue: Number(backendValue.toFixed(2)),
+      ratePerKg: aiRate,
+    };
+  }
+
+  const numericCatId = Number(lot.category_id);
+  const fallbackRate =
+    title === "RAM Sticks / Memory Modules"
+      ? 340
+      : BACKEND_CATEGORY_RATES_INR[numericCatId] ?? null;
+
+  if (fallbackRate !== null && weightKg > 0) {
+    return {
+      title,
+      estimatedValue: Number((weightKg * fallbackRate * factor).toFixed(2)),
+      ratePerKg: fallbackRate,
+    };
+  }
+
   return {
     title,
-    estimatedValue: Number(backendValue.toFixed(2)),
-    ratePerKg: aiRate,
+    estimatedValue: 0,
+    ratePerKg: fallbackRate,
   };
 }
