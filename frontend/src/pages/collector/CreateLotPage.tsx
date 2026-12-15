@@ -37,6 +37,40 @@ function getApiBaseUrl(): string {
   return rawBase.replace(/\/+$/, "");
 }
 
+function getStoredAuthToken(): string {
+  const directKeys = ["token", "access_token", "ecoscrap_token", "auth_token"];
+  for (const key of directKeys) {
+    const value = localStorage.getItem(key) || sessionStorage.getItem(key);
+    if (value && value !== "null" && value !== "undefined") {
+      return value.replace(/^Bearer\s+/i, "").trim();
+    }
+  }
+
+  const jsonKeys = ["user", "ecoscrap_user", "auth", "session"];
+  for (const key of jsonKeys) {
+    const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+    if (!raw) continue;
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      const nested = parsed.token ?? parsed.access_token ?? parsed.accessToken;
+      if (typeof nested === "string" && nested.trim().length > 0) {
+        return nested.replace(/^Bearer\s+/i, "").trim();
+      }
+    } catch {
+      // Ignore non-JSON storage entries
+    }
+  }
+
+  return "";
+}
+
+function isDemoSessionActive(): boolean {
+  return (
+    localStorage.getItem("ecoscrap_is_demo") === "true" ||
+    sessionStorage.getItem("ecoscrap_is_demo") === "true"
+  );
+}
+
 export const CreateLotPage: React.FC = () => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -189,6 +223,13 @@ export const CreateLotPage: React.FC = () => {
     vision_source: classification?.source ?? "manual",
   });
 
+  const saveDraftLocally = (payload: ReturnType<typeof buildLotPayload>) => {
+    const draftKey = "ecoscrap_local_lot_drafts";
+    const existing = JSON.parse(localStorage.getItem(draftKey) || "[]");
+    existing.unshift({ id: `LOT-${Date.now()}`, ...payload });
+    localStorage.setItem(draftKey, JSON.stringify(existing));
+  };
+
   const handleSubmitLot = async (isDraft: boolean) => {
     setErrorMessage(null);
     setStatusMessage(null);
@@ -206,12 +247,28 @@ export const CreateLotPage: React.FC = () => {
       return;
     }
 
+    const token = getStoredAuthToken();
+    const payload = buildLotPayload(isDraft);
+
+    if (!token && isDemoSessionActive()) {
+      saveDraftLocally(payload);
+      setStatusMessage(
+        isDraft
+          ? "Demo draft saved locally."
+          : "Demo lot saved locally (sign in with a real account to sync to backend)."
+      );
+      return;
+    }
+
+    if (!token && !isDraft) {
+      setErrorMessage(
+        "You are not signed in with a backend account. Sign in to publish a lot to the server, or click Save Draft Locally."
+      );
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const token =
-        localStorage.getItem("token") || localStorage.getItem("access_token") || "";
-      const payload = buildLotPayload(isDraft);
-
       const response = await fetch(`${getApiBaseUrl()}/lots`, {
         method: "POST",
         headers: {
@@ -221,11 +278,16 @@ export const CreateLotPage: React.FC = () => {
         body: JSON.stringify(payload),
       });
 
+      if (response.status === 401) {
+        saveDraftLocally(payload);
+        setErrorMessage(
+          "Session expired or unauthorized (401). Saved locally—please sign in again to sync to the backend."
+        );
+        return;
+      }
+
       if (!response.ok) {
-        const draftKey = "ecoscrap_local_lot_drafts";
-        const existing = JSON.parse(localStorage.getItem(draftKey) || "[]");
-        existing.unshift({ id: `LOT-${Date.now()}`, ...payload });
-        localStorage.setItem(draftKey, JSON.stringify(existing));
+        saveDraftLocally(payload);
         setStatusMessage(
           isDraft
             ? "Draft saved locally."
@@ -238,11 +300,7 @@ export const CreateLotPage: React.FC = () => {
         isDraft ? "Draft saved to your account." : "Scrap lot published successfully."
       );
     } catch {
-      const draftKey = "ecoscrap_local_lot_drafts";
-      const payload = buildLotPayload(isDraft);
-      const existing = JSON.parse(localStorage.getItem(draftKey) || "[]");
-      existing.unshift({ id: `LOT-${Date.now()}`, ...payload });
-      localStorage.setItem(draftKey, JSON.stringify(existing));
+      saveDraftLocally(payload);
       setStatusMessage("Saved locally while offline.");
     } finally {
       setIsSubmitting(false);
