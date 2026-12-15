@@ -7,27 +7,59 @@ import {
   VisionClassificationResult,
 } from "../../utils/ewasteClassifier";
 
-type ConditionKey = "fair" | "good" | "excellent";
+type ConditionKey = "fair" | "good" | "mixed" | "damaged";
 
 interface CategoryOption {
   id: EcoScrapCategoryId;
+  backendCategoryId: number;
   label: string;
   baseRate: number;
 }
 
 const CATEGORY_OPTIONS: CategoryOption[] = [
-  { id: "circuit-boards", label: "Printed Circuit Boards (PCBs)", baseRate: 340 },
-  { id: "cables", label: "Copper Cables & Harnesses", baseRate: 340 },
-  { id: "laptops", label: "Laptops & Computing Hardware", baseRate: 280 },
-  { id: "smartphones", label: "Smartphones, Routers & Tablets", baseRate: 190 },
-  { id: "batteries", label: "Battery Packs & Cells", baseRate: 150 },
-  { id: "appliances", label: "Small Appliances & Motors", baseRate: 115 },
+  {
+    id: "circuit-boards",
+    backendCategoryId: 1,
+    label: "Printed Circuit Boards (PCBs)",
+    baseRate: 340,
+  },
+  {
+    id: "cables",
+    backendCategoryId: 2,
+    label: "Copper Cables & Harnesses",
+    baseRate: 340,
+  },
+  {
+    id: "laptops",
+    backendCategoryId: 9,
+    label: "Computer Components & Laptops",
+    baseRate: 280,
+  },
+  {
+    id: "smartphones",
+    backendCategoryId: 10,
+    label: "Smartphones, Routers & Tablets",
+    baseRate: 190,
+  },
+  {
+    id: "batteries",
+    backendCategoryId: 3,
+    label: "Lithium-ion Batteries",
+    baseRate: 150,
+  },
+  {
+    id: "appliances",
+    backendCategoryId: 6,
+    label: "Small Appliances & Electric Motors",
+    baseRate: 115,
+  },
 ];
 
 const CONDITION_MULTIPLIERS: Record<ConditionKey, { label: string; factor: number }> = {
   fair: { label: "Fair (Average Scrap Condition)", factor: 1.0 },
   good: { label: "Good (Sorted / Clean Hardware)", factor: 1.12 },
-  excellent: { label: "Excellent (High-Grade / Intact)", factor: 1.25 },
+  mixed: { label: "Mixed (Unsorted Batch)", factor: 0.95 },
+  damaged: { label: "Damaged / Broken Housing", factor: 0.85 },
 };
 
 function getApiBaseUrl(): string {
@@ -206,27 +238,44 @@ export const CreateLotPage: React.FC = () => {
     }
   };
 
-  const buildLotPayload = (isDraft: boolean) => ({
-    category_id: categoryId,
-    category_label: displayMaterialTitle,
-    detected_item: displayMaterialTitle,
-    weight_kg: Number(weightKg.toFixed(3)),
-    condition,
-    rate_per_kg: effectiveRatePerKg,
-    estimated_value_inr: estimatedValueInr,
-    notes:
-      notes.trim() ||
-      (displayMaterialTitle
-        ? `Detected ${displayMaterialTitle} (${classification?.confidence ?? 90}% confidence).`
-        : ""),
-    status: isDraft ? "draft" : "available",
-    vision_source: classification?.source ?? "manual",
-  });
+  const buildLotPayload = (isDraft: boolean) => {
+    const isRam = displayMaterialTitle.toLowerCase().includes("ram");
+    const backendCategoryId = isRam ? 9 : selectedCategoryOption.backendCategoryId;
+    const confidenceNormalized = Number(
+      (((classification?.confidence ?? 90) > 1
+        ? (classification?.confidence ?? 90) / 100
+        : (classification?.confidence ?? 0.9))
+      ).toFixed(3)
+    );
+
+    return {
+      category_id: backendCategoryId,
+      description:
+        notes.trim() ||
+        `Detected ${displayMaterialTitle} (${classification?.confidence ?? 90}% confidence).`,
+      weight_kg: Number(weightKg.toFixed(3)),
+      condition,
+      latitude: 19.041,
+      longitude: 72.853,
+      estimated_value: estimatedValueInr,
+      status: isDraft ? "draft" : "available",
+      ai_classification: JSON.stringify({
+        confidence: confidenceNormalized,
+        category: displayMaterialTitle,
+        suggested_rate: effectiveRatePerKg,
+      }),
+    };
+  };
 
   const saveDraftLocally = (payload: ReturnType<typeof buildLotPayload>) => {
     const draftKey = "ecoscrap_local_lot_drafts";
     const existing = JSON.parse(localStorage.getItem(draftKey) || "[]");
-    existing.unshift({ id: `LOT-${Date.now()}`, ...payload });
+    existing.unshift({
+      id: `LOT-${Date.now()}`,
+      lot_ref: `LOT-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+      category_name: displayMaterialTitle,
+      ...payload,
+    });
     localStorage.setItem(draftKey, JSON.stringify(existing));
   };
 
