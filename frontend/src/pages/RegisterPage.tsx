@@ -16,8 +16,27 @@ import {
 } from 'lucide-react';
 import { UserRole } from '../types';
 
+const UNSEEN_REGISTERED_EMAILS_KEY = 'ecoscrap_registered_unseen_emails';
+
+function markEmailAwaitingFirstLoginTour(email: string): void {
+  try {
+    const normalized = email.trim().toLowerCase();
+    const raw = localStorage.getItem(UNSEEN_REGISTERED_EMAILS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(parsed) ? parsed.map((e) => String(e).toLowerCase()) : [];
+    if (!list.includes(normalized)) {
+      list.push(normalized);
+      localStorage.setItem(UNSEEN_REGISTERED_EMAILS_KEY, JSON.stringify(list));
+    }
+    localStorage.removeItem(`ecoscrap_tutorial_seen_${normalized}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const RegisterPage: React.FC = () => {
-  const { register } = useAuth();
+  const auth = useAuth() as any;
+  const { register } = auth;
   const { lang, theme } = useLanguage();
   const navigate = useNavigate();
   const isDark = theme === 'dark';
@@ -63,17 +82,23 @@ export const RegisterPage: React.FC = () => {
 
       await register(payload);
 
-      // Ensure leftover demo mode state does not bleed into a real registration
+      // Clear any token/user auto-persisted by register() so user logs in explicitly
+      if (typeof auth.logout === 'function') {
+        auth.logout();
+      }
+      for (const k of ['token', 'access_token', 'ecoscrap_token', 'auth_token', 'user', 'ecoscrap_user']) {
+        localStorage.removeItem(k);
+        sessionStorage.removeItem(k);
+      }
+
       localStorage.removeItem('ecoscrap_is_demo');
       sessionStorage.removeItem('ecoscrap_is_demo');
+      localStorage.removeItem('ecoscrap_new_signup');
 
-      // Signal first-time onboarding tutorial for this newly created account
-      localStorage.setItem('ecoscrap_new_signup', 'true');
-      localStorage.setItem('ecoscrap_pending_tutorial_email', normalizedEmail);
-      localStorage.removeItem(`ecoscrap_tutorial_seen_${normalizedEmail}`);
+      // Queue this email to receive the guided tour once upon its very first login
+      markEmailAwaitingFirstLoginTour(normalizedEmail);
 
-      if (role === 'recycler') navigate('/recycler');
-      else navigate('/collector');
+      navigate(`/login?registered=1&email=${encodeURIComponent(normalizedEmail)}`);
     } catch (err: any) {
       setError(err.message || 'Registration failed.');
     } finally {

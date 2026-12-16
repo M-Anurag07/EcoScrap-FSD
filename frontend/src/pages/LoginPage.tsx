@@ -1,8 +1,11 @@
 import React, { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { AlertCircle, ArrowRight, Lock, Mail, Recycle, Sparkles } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { AlertCircle, ArrowRight, CheckCircle2, Lock, Mail, Recycle, Sparkles } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../i18n/LanguageContext";
+
+const UNSEEN_REGISTERED_EMAILS_KEY = "ecoscrap_registered_unseen_emails";
+const FIRST_LOGIN_TOUR_EMAIL_KEY = "ecoscrap_first_login_tour_email";
 
 function formatLoginError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err || "Sign in failed.");
@@ -12,21 +15,43 @@ function formatLoginError(err: unknown): string {
   return raw;
 }
 
+function consumeFirstLoginEligibility(email: string): boolean {
+  try {
+    const normalized = email.trim().toLowerCase();
+    const raw = localStorage.getItem(UNSEEN_REGISTERED_EMAILS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(parsed) ? parsed.map((e) => String(e).toLowerCase()) : [];
+
+    if (list.includes(normalized)) {
+      const remaining = list.filter((e) => e !== normalized);
+      localStorage.setItem(UNSEEN_REGISTERED_EMAILS_KEY, JSON.stringify(remaining));
+      localStorage.setItem(FIRST_LOGIN_TOUR_EMAIL_KEY, normalized);
+      return true;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
 export const LoginPage: React.FC = () => {
   const { login } = useAuth();
   const { theme } = useLanguage();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const isDark = theme === "dark";
 
-  const [email, setEmail] = useState("");
+  const justRegistered = searchParams.get("registered") === "1";
+  const prefilledEmail = searchParams.get("email") || "";
+
+  const [email, setEmail] = useState(prefilledEmail);
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   const handleDemoLogin = (role: "collector" | "recycler" | "admin") => {
     setError("");
-    localStorage.removeItem("ecoscrap_new_signup");
-    localStorage.removeItem("ecoscrap_pending_tutorial_email");
+    localStorage.removeItem(FIRST_LOGIN_TOUR_EMAIL_KEY);
     localStorage.setItem("ecoscrap_is_demo", "true");
     localStorage.setItem("ecoscrap_demo_role", role);
 
@@ -50,8 +75,17 @@ export const LoginPage: React.FC = () => {
 
       localStorage.removeItem("ecoscrap_is_demo");
       sessionStorage.removeItem("ecoscrap_is_demo");
-      localStorage.removeItem("ecoscrap_new_signup");
-      localStorage.removeItem("ecoscrap_pending_tutorial_email");
+
+      const isFirstLoginAfterRegister = consumeFirstLoginEligibility(normalizedEmail);
+      if (isFirstLoginAfterRegister) {
+        window.dispatchEvent(
+          new CustomEvent("ecoscrap:start-first-login-tour", {
+            detail: { email: normalizedEmail },
+          })
+        );
+      } else {
+        localStorage.removeItem(FIRST_LOGIN_TOUR_EMAIL_KEY);
+      }
 
       navigate("/collector");
     } catch (err: unknown) {
@@ -93,6 +127,15 @@ export const LoginPage: React.FC = () => {
             Sign in to access your e-waste marketplace dashboard
           </p>
         </div>
+
+        {justRegistered && (
+          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-start gap-2 text-xs text-emerald-300">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400 mt-0.5" />
+            <span>
+              Account created successfully! Sign in below to launch your first-time guided tour.
+            </span>
+          </div>
+        )}
 
         <div
           className={`p-4 rounded-2xl border space-y-2.5 ${
