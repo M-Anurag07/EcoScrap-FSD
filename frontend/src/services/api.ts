@@ -38,12 +38,14 @@ function formatNetworkError(err: unknown): Error {
   return new Error("An unexpected network error occurred. Please try again.");
 }
 
-async function request<T>(
+async function request<T = any>(
   path: string,
   options: RequestInit = {},
   timeoutMs = 45000
 ): Promise<T> {
-  const url = path.startsWith("http") ? path : `${API_BASE}${path.startsWith("/") ? "" : "/"}${path}`;
+  const url = path.startsWith("http")
+    ? path
+    : `${API_BASE}${path.startsWith("/") ? "" : "/"}${path}`;
   const token = getToken();
 
   const headers: Record<string, string> = {
@@ -73,8 +75,7 @@ async function request<T>(
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      const detail =
-        (data as { detail?: string | Array<{ msg?: string }> })?.detail;
+      const detail = (data as { detail?: string | Array<{ msg?: string }> })?.detail;
       const detailMsg = Array.isArray(detail)
         ? detail.map((d) => d?.msg).filter(Boolean).join(", ")
         : detail;
@@ -93,6 +94,13 @@ async function request<T>(
   }
 }
 
+export interface AuthResponse {
+  access_token: string;
+  token?: string;
+  token_type?: string;
+  user: any;
+}
+
 export const api = {
   baseUrl: API_BASE,
 
@@ -103,8 +111,17 @@ export const api = {
     });
   },
 
-  login(payload: { email: string; password: string }) {
-    return request<{ access_token?: string; token?: string; user?: any }>(
+  // Supports both login(email, password) and login({ email, password })
+  async login(
+    emailOrPayload: string | { email: string; password: string },
+    password?: string
+  ): Promise<AuthResponse> {
+    const payload =
+      typeof emailOrPayload === "string"
+        ? { email: emailOrPayload, password: password ?? "" }
+        : emailOrPayload;
+
+    const res = await request<any>(
       "/auth/login",
       {
         method: "POST",
@@ -112,10 +129,18 @@ export const api = {
       },
       50000
     );
+
+    const resolvedToken: string = res?.access_token ?? res?.token ?? "";
+    return {
+      ...res,
+      access_token: resolvedToken,
+      token: resolvedToken,
+      user: res?.user ?? res,
+    };
   },
 
-  register(payload: Record<string, unknown>) {
-    return request<{ access_token?: string; token?: string; user?: any }>(
+  async register(payload: Record<string, unknown>): Promise<AuthResponse> {
+    const res = await request<any>(
       "/auth/register",
       {
         method: "POST",
@@ -123,26 +148,123 @@ export const api = {
       },
       50000
     );
+
+    const resolvedToken: string = res?.access_token ?? res?.token ?? "";
+    return {
+      ...res,
+      access_token: resolvedToken,
+      token: resolvedToken,
+      user: res?.user ?? res,
+    };
   },
 
-  getLots(params?: { collector_only?: boolean }) {
-    const query = params?.collector_only ? "?collector_only=true" : "";
-    return request<any[]>(`/lots${query}`);
+  getMe(): Promise<any> {
+    return request<any>("/auth/me");
   },
 
-  createLot(payload: Record<string, unknown>) {
+  // Lots
+  getLots(params?: { collector_only?: boolean; status?: string }): Promise<any[]> {
+    const search = new URLSearchParams();
+    if (params?.collector_only) search.set("collector_only", "true");
+    if (params?.status) search.set("status", params.status);
+    const qs = search.toString();
+    return request<any[]>(`/lots${qs ? `?${qs}` : ""}`);
+  },
+
+  createLot(payload: Record<string, unknown>): Promise<any> {
     return request<any>("/lots", {
       method: "POST",
       body: JSON.stringify(payload),
     });
   },
 
-  deleteLot(id: number | string) {
+  deleteLot(id: number | string): Promise<any> {
     return request<any>(`/lots/${id}`, {
       method: "DELETE",
     });
   },
 
+  // Dashboards & Analytics
+  getCollectorDashboard(): Promise<any> {
+    return request<any>("/dashboard/collector");
+  },
+
+  getAdminDashboard(): Promise<any> {
+    return request<any>("/dashboard/admin");
+  },
+
+  getMaterialAnalytics(): Promise<any> {
+    return request<any>("/analytics/materials");
+  },
+
+  askAnalytics(query: string): Promise<any> {
+    return request<any>("/analytics/ask", {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    });
+  },
+
+  // Prices & Safety
+  getPrices(): Promise<any[]> {
+    return request<any[]>("/prices");
+  },
+
+  getPriceHistory(categoryId?: number | string): Promise<any[]> {
+    const qs = categoryId !== undefined ? `?category_id=${categoryId}` : "";
+    return request<any[]>(`/prices/history${qs}`);
+  },
+
+  updateRecyclerRates(rates: any): Promise<any> {
+    return request<any>("/recycler/rates", {
+      method: "PUT",
+      body: JSON.stringify(rates),
+    });
+  },
+
+  getSafetyDocs(): Promise<any[]> {
+    return request<any[]>("/safety");
+  },
+
+  // Matching, Quotations & Recyclers
+  getRecommendations(lotId: number | string): Promise<any[]> {
+    return request<any[]>(`/matching/recommendations?lot_id=${lotId}`);
+  },
+
+  submitQuotation(payload: Record<string, unknown>): Promise<any> {
+    return request<any>("/quotations", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  verifyRecycler(recyclerId: number | string, payload?: Record<string, unknown>): Promise<any> {
+    return request<any>(`/admin/recyclers/${recyclerId}/verify`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? { verified: true }),
+    });
+  },
+
+  // Transactions & Handovers
+  getTransactions(params?: { status?: string }): Promise<any[]> {
+    const qs = params?.status ? `?status=${encodeURIComponent(params.status)}` : "";
+    return request<any[]>(`/transactions${qs}`);
+  },
+
+  createHandover(payload: Record<string, unknown>): Promise<any> {
+    return request<any>("/handovers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  confirmHandover(handoverId: number | string, payload?: Record<string, unknown>): Promise<any> {
+    return request<any>(`/handovers/${handoverId}/confirm`, {
+      method: "POST",
+      body: JSON.stringify(payload ?? {}),
+    });
+  },
+
+  // Offline / Local Demo Drafts
   getOfflineDrafts(): any[] {
     try {
       const primary = JSON.parse(localStorage.getItem(OFFLINE_DRAFTS_KEY) || "[]");
