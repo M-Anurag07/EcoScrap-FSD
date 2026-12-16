@@ -101,6 +101,14 @@ export interface AuthResponse {
   user: any;
 }
 
+export interface RecommendationQuery {
+  lot_id?: number;
+  category_id?: number;
+  weight_kg?: number;
+  collector_latitude?: number;
+  collector_longitude?: number;
+}
+
 export const api = {
   baseUrl: API_BASE,
 
@@ -111,7 +119,6 @@ export const api = {
     });
   },
 
-  // Supports both login(email, password) and login({ email, password })
   async login(
     emailOrPayload: string | { email: string; password: string },
     password?: string
@@ -226,21 +233,59 @@ export const api = {
   },
 
   // Matching, Quotations & Recyclers
-  getRecommendations(lotId: number | string): Promise<any[]> {
-    return request<any[]>(`/matching/recommendations?lot_id=${lotId}`);
+  getRecommendations(lotIdOrQuery: string | number | RecommendationQuery): Promise<any[]> {
+    if (typeof lotIdOrQuery === "object" && lotIdOrQuery !== null) {
+      const params = new URLSearchParams();
+      if (lotIdOrQuery.lot_id !== undefined) params.set("lot_id", String(lotIdOrQuery.lot_id));
+      if (lotIdOrQuery.category_id !== undefined)
+        params.set("category_id", String(lotIdOrQuery.category_id));
+      if (lotIdOrQuery.weight_kg !== undefined)
+        params.set("weight_kg", String(lotIdOrQuery.weight_kg));
+      if (lotIdOrQuery.collector_latitude !== undefined)
+        params.set("collector_latitude", String(lotIdOrQuery.collector_latitude));
+      if (lotIdOrQuery.collector_longitude !== undefined)
+        params.set("collector_longitude", String(lotIdOrQuery.collector_longitude));
+      const qs = params.toString();
+      return request<any[]>(`/matching/recommendations${qs ? `?${qs}` : ""}`);
+    }
+    return request<any[]>(`/matching/recommendations?lot_id=${lotIdOrQuery}`);
   },
 
-  submitQuotation(payload: Record<string, unknown>): Promise<any> {
+  submitQuotation(
+    lotIdOrPayload: number | string | Record<string, unknown>,
+    rateOrExtra?: number | Record<string, unknown>
+  ): Promise<any> {
+    const body =
+      typeof lotIdOrPayload === "object" && lotIdOrPayload !== null
+        ? lotIdOrPayload
+        : {
+            lot_id: lotIdOrPayload,
+            ...(typeof rateOrExtra === "number"
+              ? { rate_per_kg: rateOrExtra, quoted_rate: rateOrExtra }
+              : rateOrExtra ?? {}),
+          };
+
     return request<any>("/quotations", {
       method: "POST",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(body),
     });
   },
 
-  verifyRecycler(recyclerId: number | string, payload?: Record<string, unknown>): Promise<any> {
+  verifyRecycler(
+    recyclerId: number | string,
+    statusOrPayload?: string | Record<string, unknown>
+  ): Promise<any> {
+    const body =
+      typeof statusOrPayload === "string"
+        ? {
+            status: statusOrPayload,
+            verified: statusOrPayload === "verified",
+          }
+        : statusOrPayload ?? { status: "verified", verified: true };
+
     return request<any>(`/admin/recyclers/${recyclerId}/verify`, {
       method: "POST",
-      body: JSON.stringify(payload ?? { verified: true }),
+      body: JSON.stringify(body),
     });
   },
 
