@@ -28,6 +28,9 @@ export const CATEGORY_BENCHMARK_RATES_INR: Record<EcoScrapCategoryId, number> = 
   appliances: 115,
 };
 
+const NON_EWASTE_LABEL_REGEX =
+  /\b(tiger|lion|leopard|cheetah|jaguar|panther|cat|kitten|dog|puppy|wolf|fox|bear|elephant|deer|horse|cow|bull|zebra|monkey|ape|bird|eagle|owl|parrot|snake|lizard|frog|fish|shark|whale|dolphin|insect|butterfly|bee|spider|flower|tree|forest|jungle|leaf|leaves|grass|mountain|river|ocean|sea|beach|sky|cloud|sun|moon|food|pizza|burger|fruit|apple|banana|cake|coffee|person|man|woman|child|baby|face|portrait|human|animal|wildlife|pet)\b/i;
+
 export function resolveDisplayMaterialTitle(
   categoryId: EcoScrapCategoryId,
   detectedItem?: string,
@@ -147,24 +150,42 @@ async function classifyOfflineFallback(file: File): Promise<VisionClassification
     // Keep empty predictions when offline model cannot load
   }
 
-  const topLabel = predictions[0]?.label || "Electronic Scrap";
+  const combinedLabels = predictions.map((p) => p.label).join(" ");
+  const topLabel = predictions[0]?.label || file.name.replace(/\.[^.]+\$/, "");
+  const isNonEwaste =
+    NON_EWASTE_LABEL_REGEX.test(combinedLabels) ||
+    NON_EWASTE_LABEL_REGEX.test(file.name) ||
+    (/screenshot|meme|cartoon|comic|text/i.test(file.name) && predictions.length === 0);
+
+  if (isNonEwaste) {
+    const cleanSubject = topLabel.split(",")[0].trim() || "Non-E-Waste Item";
+    return {
+      isEwaste: false,
+      categoryId: "appliances",
+      detectedItem: cleanSubject,
+      confidence: predictions[0]?.probability ?? 88,
+      estimatedWeightKg: 0,
+      ratePerKg: 0,
+      estimatedPriceInr: 0,
+      source: "mobilenet-fallback",
+      rejectionReason: `Detected "${cleanSubject}", which is not electronic scrap. Please upload an e-waste photograph.`,
+      topPredictions: predictions,
+    };
+  }
+
   const mapped = mapLabelToCategory(topLabel);
   const ratePerKg = CATEGORY_BENCHMARK_RATES_INR[mapped.categoryId];
-  const isScreenshotLike =
-    /screenshot|meme|cartoon|comic|text/i.test(file.name) && predictions.length === 0;
 
   return {
-    isEwaste: !isScreenshotLike,
+    isEwaste: true,
     categoryId: mapped.categoryId,
     detectedItem: mapped.detectedItem,
     confidence: predictions[0]?.probability ?? 65,
-    estimatedWeightKg: isScreenshotLike ? 0 : 0.5,
+    estimatedWeightKg: 0.5,
     ratePerKg,
-    estimatedPriceInr: isScreenshotLike ? 0 : Number((0.5 * ratePerKg).toFixed(2)),
+    estimatedPriceInr: Number((0.5 * ratePerKg).toFixed(2)),
     source: "mobilenet-fallback",
-    rejectionReason: isScreenshotLike
-      ? "This appears to be a screenshot or non-electronic image. Please upload an actual e-waste photograph."
-      : null,
+    rejectionReason: null,
     topPredictions: predictions,
   };
 }
@@ -206,17 +227,16 @@ export async function classifyEwasteImage(file: File): Promise<VisionClassificat
         ? data.estimated_weight_kg
         : 0.5;
     const detectedItem = resolveDisplayMaterialTitle(categoryId, data.detected_item);
+    const isEwaste = Boolean(data.is_ewaste);
 
     return {
-      isEwaste: Boolean(data.is_ewaste),
+      isEwaste,
       categoryId,
       detectedItem,
       confidence: Number(data.confidence ?? 90),
-      estimatedWeightKg,
-      ratePerKg,
-      estimatedPriceInr: data.is_ewaste
-        ? Number((estimatedWeightKg * ratePerKg).toFixed(2))
-        : 0,
+      estimatedWeightKg: isEwaste ? estimatedWeightKg : 0,
+      ratePerKg: isEwaste ? ratePerKg : 0,
+      estimatedPriceInr: isEwaste ? Number((estimatedWeightKg * ratePerKg).toFixed(2)) : 0,
       source: "gemini-backend",
       rejectionReason: data.rejection_reason ?? null,
     };
