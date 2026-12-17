@@ -1,10 +1,10 @@
 const API_BASE =
-  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, "") ||
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+\$/, "") ||
   "https://ecoscrap-fsd.onrender.com/api";
 
 const OFFLINE_DRAFTS_KEY = "ecoscrap_offline_drafts";
 const LOCAL_LOT_DRAFTS_KEY = "ecoscrap_local_lot_drafts";
-const LOCAL_PICKUPS_KEY = "ecoscrap_local_pickups";
+const PICKUP_REQUESTS_KEY = "ecoscrap_pickup_requests";
 
 function getToken(): string | null {
   const keys = ["token", "access_token", "ecoscrap_token", "auth_token"];
@@ -112,6 +112,19 @@ export interface RecommendationQuery {
   collector_longitude?: number;
 }
 
+export interface DoorstepPickupPayload {
+  lot_id: number | string;
+  lot_ref?: string;
+  recycler_id?: number | string;
+  facility_name: string;
+  material?: string;
+  weight_kg?: number;
+  rate_per_kg?: number;
+  estimated_value?: number;
+  pickup_type?: "doorstep";
+  scheduled_window?: string;
+}
+
 function buildFallbackRecommendations(
   queryObj: RecommendationQuery,
   prices: any[]
@@ -132,6 +145,7 @@ function buildFallbackRecommendations(
       recycler_name: "Swachh Bharat Copper & Cable Smelters",
       cpcb_certified: true,
       verified: true,
+      doorstep_pickup: true,
       distance_km: 6.12,
       rate_multiplier: 1.06,
       turnaround_hours: 24,
@@ -144,6 +158,7 @@ function buildFallbackRecommendations(
       recycler_name: "Maharashtra Circular Hydrometallurgy Ltd",
       cpcb_certified: true,
       verified: true,
+      doorstep_pickup: true,
       distance_km: 13.86,
       rate_multiplier: 1.04,
       turnaround_hours: 36,
@@ -156,6 +171,7 @@ function buildFallbackRecommendations(
       recycler_name: "Apex Motor & Magnet Shredders",
       cpcb_certified: true,
       verified: true,
+      doorstep_pickup: true,
       distance_km: 29.24,
       rate_multiplier: 1.05,
       turnaround_hours: 48,
@@ -176,22 +192,29 @@ function buildFallbackRecommendations(
   });
 }
 
-function saveLocalPickupRecord(record: Record<string, unknown>): any {
+function savePickupLocally(payload: DoorstepPickupPayload): any {
   try {
-    const raw = localStorage.getItem(LOCAL_PICKUPS_KEY);
-    const list = raw ? JSON.parse(raw) : [];
-    const arr = Array.isArray(list) ? list : [];
-    const entry = {
-      id: `pickup-${Date.now()}`,
+    const raw = localStorage.getItem(PICKUP_REQUESTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const list = Array.isArray(parsed) ? parsed : [];
+    const record = {
+      id: `PKP-${Date.now()}`,
+      transaction_ref: `TXN-${String(list.length + 101).padStart(4, "0")}`,
       status: "pickup_scheduled",
+      pickup_type: "doorstep",
+      scheduled_window: payload.scheduled_window || "Within 24 Hours (Live GPS Dispatched)",
       created_at: new Date().toISOString(),
-      ...record,
+      ...payload,
     };
-    arr.unshift(entry);
-    localStorage.setItem(LOCAL_PICKUPS_KEY, JSON.stringify(arr));
-    return entry;
-  } catch {
+    list.unshift(record);
+    localStorage.setItem(PICKUP_REQUESTS_KEY, JSON.stringify(list));
     return record;
+  } catch {
+    return {
+      id: `PKP-${Date.now()}`,
+      status: "pickup_scheduled",
+      ...payload,
+    };
   }
 }
 
@@ -261,7 +284,7 @@ export const api = {
     if (params?.collector_only) search.set("collector_only", "true");
     if (params?.status) search.set("status", params.status);
     const qs = search.toString();
-    return request<any[]>(`/lots${qs ? `?${qs}` : ""}`);
+    return request<any[]>(`/lots${qs ? `?\${qs}` : ""}`);
   },
 
   createLot(payload: Record<string, unknown>): Promise<any> {
@@ -318,7 +341,7 @@ export const api = {
     return request<any[]>("/safety");
   },
 
-  // Matching, Quotations & Recyclers
+  // Matching, Doorstep Pickup & Quotations
   async getRecommendations(lotIdOrQuery: string | number | RecommendationQuery): Promise<any[]> {
     const queryObj: RecommendationQuery =
       typeof lotIdOrQuery === "object" && lotIdOrQuery !== null
@@ -336,7 +359,7 @@ export const api = {
     const qs = params.toString();
 
     try {
-      const res = await request<any>(`/matching/recommendations${qs ? `?${qs}` : ""}`);
+      const res = await request<any>(`/matching/recommendations${qs ? `?\${qs}` : ""}`);
       if (Array.isArray(res)) return res;
       if (Array.isArray(res?.recommendations)) return res.recommendations;
       if (Array.isArray(res?.matches)) return res.matches;
@@ -362,6 +385,60 @@ export const api = {
     }
   },
 
+  async requestDoorstepPickup(payload: DoorstepPickupPayload): Promise<any> {
+    const enriched: DoorstepPickupPayload = {
+      ...payload,
+      pickup_type: "doorstep",
+      scheduled_window:
+        payload.scheduled_window || "Real-Time Doorstep Pickup (Dispatching Within 24h)",
+    };
+
+    const candidateEndpoints = [
+      "/matching/request-pickup",
+      "/matching/doorstep-pickup",
+      "/pickups/request",
+      "/pickups",
+      "/handovers/request",
+      "/handovers",
+    ];
+
+    for (const endpoint of candidateEndpoints) {
+      try {
+        const backendRes = await request<any>(endpoint, {
+          method: "POST",
+          body: JSON.stringify(enriched),
+        });
+        savePickupLocally({
+          ...enriched,
+          ...(typeof backendRes === "object" && backendRes !== null ? backendRes : {}),
+        });
+        return {
+          ...enriched,
+          status: "pickup_scheduled",
+          ...(typeof backendRes === "object" && backendRes !== null ? backendRes : {}),
+        };
+      } catch (err: any) {
+        const msg = String(err?.message || "");
+        if (/404|not found|405|method not allowed/i.test(msg)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    return savePickupLocally(enriched);
+  },
+
+  getPickupRequests(): any[] {
+    try {
+      const raw = localStorage.getItem(PICKUP_REQUESTS_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  },
+
   submitQuotation(
     lotIdOrPayload: number | string | Record<string, unknown>,
     rateOrExtra?: number | Record<string, unknown>
@@ -380,33 +457,6 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     });
-  },
-
-  async requestPickup(payload: Record<string, unknown>): Promise<any> {
-    const candidatePaths = [
-      "/matching/request-pickup",
-      "/matching/pickup",
-      "/handovers/request",
-      "/handovers",
-      "/quotations",
-    ];
-
-    for (const p of candidatePaths) {
-      try {
-        return await request<any>(p, {
-          method: "POST",
-          body: JSON.stringify(payload),
-        });
-      } catch (err: any) {
-        const msg = String(err?.message || "");
-        if (/404|not found|405|method not allowed/i.test(msg)) {
-          continue;
-        }
-        throw err;
-      }
-    }
-
-    return saveLocalPickupRecord(payload);
   },
 
   verifyRecycler(
@@ -428,9 +478,24 @@ export const api = {
   },
 
   // Transactions & Handovers
-  getTransactions(params?: { status?: string }): Promise<any[]> {
+  async getTransactions(params?: { status?: string }): Promise<any[]> {
     const qs = params?.status ? `?status=${encodeURIComponent(params.status)}` : "";
-    return request<any[]>(`/transactions${qs}`).catch(() => []);
+    const apiTx = await request<any[]>(`/transactions${qs}`).catch(() => []);
+    const localPickups = this.getPickupRequests().map((p: any, idx: number) => ({
+      id: p.id || `local-pkp-${idx + 1}`,
+      transaction_ref: p.transaction_ref || `TXN-PKP-${idx + 1}`,
+      lot_ref: p.lot_ref || `LOT-${p.lot_id || idx + 1}`,
+      material: p.material || "Electronic Scrap",
+      recycler_name: p.facility_name || "Verified CPCB Recycler",
+      weight_kg: p.weight_kg || 0,
+      rate_per_kg: p.rate_per_kg || 0,
+      agreed_amount: p.estimated_value || 0,
+      status: p.status || "pickup_scheduled",
+      pickup_type: "doorstep",
+      created_at: p.created_at || new Date().toISOString(),
+    }));
+
+    return [...localPickups, ...(Array.isArray(apiTx) ? apiTx : [])];
   },
 
   createHandover(payload: Record<string, unknown>): Promise<any> {
