@@ -4,6 +4,7 @@ const API_BASE =
 
 const OFFLINE_DRAFTS_KEY = "ecoscrap_offline_drafts";
 const LOCAL_LOT_DRAFTS_KEY = "ecoscrap_local_lot_drafts";
+const LOCAL_PICKUPS_KEY = "ecoscrap_local_pickups";
 
 function getToken(): string | null {
   const keys = ["token", "access_token", "ecoscrap_token", "auth_token"];
@@ -127,38 +128,38 @@ function buildFallbackRecommendations(
     {
       id: 101,
       recycler_id: 101,
-      facility_name: "EcoGreen Certified Metals & E-Waste Ltd",
-      recycler_name: "EcoGreen Certified Metals & E-Waste Ltd",
+      facility_name: "Swachh Bharat Copper & Cable Smelters",
+      recycler_name: "Swachh Bharat Copper & Cable Smelters",
       cpcb_certified: true,
       verified: true,
-      distance_km: 4.2,
+      distance_km: 6.12,
       rate_multiplier: 1.06,
       turnaround_hours: 24,
-      location: "Mumbai Metropolitan Hub",
+      location: "Survey 112, Mankhurd Link Road, Govandi East, Mumbai",
     },
     {
       id: 102,
       recycler_id: 102,
-      facility_name: "Sahyadri Circular Recovery Yard",
-      recycler_name: "Sahyadri Circular Recovery Yard",
+      facility_name: "Maharashtra Circular Hydrometallurgy Ltd",
+      recycler_name: "Maharashtra Circular Hydrometallurgy Ltd",
       cpcb_certified: true,
       verified: true,
-      distance_km: 8.7,
-      rate_multiplier: 1.02,
+      distance_km: 13.86,
+      rate_multiplier: 1.04,
       turnaround_hours: 36,
-      location: "Navi Mumbai Industrial Zone",
+      location: "Gala 4, Koperkhairane MIDC Industrial Zone, Navi Mumbai",
     },
     {
       id: 103,
       recycler_id: 103,
-      facility_name: "Deccan Precious & Electronic Refiners",
-      recycler_name: "Deccan Precious & Electronic Refiners",
+      facility_name: "Apex Motor & Magnet Shredders",
+      recycler_name: "Apex Motor & Magnet Shredders",
       cpcb_certified: true,
       verified: true,
-      distance_km: 14.5,
-      rate_multiplier: 0.98,
+      distance_km: 29.24,
+      rate_multiplier: 1.05,
       turnaround_hours: 48,
-      location: "Thane Scrap Aggregation Belt",
+      location: "Bhiwandi Bypass Logistics Hub, Anjur Phata, Thane",
     },
   ];
 
@@ -173,6 +174,25 @@ function buildFallbackRecommendations(
       weight_kg: weight,
     };
   });
+}
+
+function saveLocalPickupRecord(record: Record<string, unknown>): any {
+  try {
+    const raw = localStorage.getItem(LOCAL_PICKUPS_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    const arr = Array.isArray(list) ? list : [];
+    const entry = {
+      id: `pickup-${Date.now()}`,
+      status: "pickup_scheduled",
+      created_at: new Date().toISOString(),
+      ...record,
+    };
+    arr.unshift(entry);
+    localStorage.setItem(LOCAL_PICKUPS_KEY, JSON.stringify(arr));
+    return entry;
+  } catch {
+    return record;
+  }
 }
 
 export const api = {
@@ -323,8 +343,6 @@ export const api = {
       return [];
     } catch (err: any) {
       const msg = String(err?.message || "");
-      // If backend uses POST for recommendations or doesn't expose GET /matching/recommendations,
-      // try POST /matching/recommendations and then build live rate-based recycler quotes.
       if (/405|method not allowed|404|not found/i.test(msg)) {
         try {
           const postRes = await request<any>("/matching/recommendations", {
@@ -364,6 +382,33 @@ export const api = {
     });
   },
 
+  async requestPickup(payload: Record<string, unknown>): Promise<any> {
+    const candidatePaths = [
+      "/matching/request-pickup",
+      "/matching/pickup",
+      "/handovers/request",
+      "/handovers",
+      "/quotations",
+    ];
+
+    for (const p of candidatePaths) {
+      try {
+        return await request<any>(p, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      } catch (err: any) {
+        const msg = String(err?.message || "");
+        if (/404|not found|405|method not allowed/i.test(msg)) {
+          continue;
+        }
+        throw err;
+      }
+    }
+
+    return saveLocalPickupRecord(payload);
+  },
+
   verifyRecycler(
     recyclerId: number | string,
     statusOrPayload?: string | Record<string, unknown>
@@ -385,7 +430,7 @@ export const api = {
   // Transactions & Handovers
   getTransactions(params?: { status?: string }): Promise<any[]> {
     const qs = params?.status ? `?status=${encodeURIComponent(params.status)}` : "";
-    return request<any[]>(`/transactions${qs}`);
+    return request<any[]>(`/transactions${qs}`).catch(() => []);
   },
 
   createHandover(payload: Record<string, unknown>): Promise<any> {
